@@ -466,7 +466,12 @@ if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(
   DB.all=async()=>{ const local=await _all(); let list;
     try{ const j=await api("listFiles",{}); if(!j.ok) return local; list=j.files; }catch(e){ console.error(e); SRV.online=false; return local; }
     const have=new Map(local.map(u=>[String(u.id),u])); const out=[];
-    const need=list.filter(f=>!have.has(String(f.id))).sort((a,b)=>(b.at||0)-(a.at||0));   // 최근 파일부터
+    // (12/6) 계산에 쓰는 파일만 먼저 받음: 생산계획(ALC)·재고 오차 내역 전부 + 지금 쓰는 재고 파일 1개.
+    //        지난 재고 파일은 이력에서 [불러오기]·[받기]를 누를 때 그 파일만 받음 (목록에는 그대로 보임)
+    const isStock=f=>f.kind!=="alc"&&f.kind!=="diff";
+    const stocks=list.filter(isStock).sort((a,b)=>(b.at||0)-(a.at||0)); const want=LS.get("dispatch.active");
+    const useStock=stocks.find(f=>String(f.id)===String(want))||stocks[0];
+    const need=list.filter(f=>!have.has(String(f.id))&&(!isStock(f)||f===useStock)).sort((a,b)=>(b.at||0)-(a.at||0));   // 최근 파일부터
     let done=0, bad=0; const prog=()=>{ if(typeof toast==="function") toast(`공유된 엑셀 받는 중 ${done}/${need.length}${bad?` · 실패 ${bad}`:""} (처음 한 번만 · 다음부터는 이 PC에 저장된 사본으로 바로 열림)`,60000); };
     if(need.length) prog();
     let k=0; const worker=async()=>{ while(k<need.length){ const f=need[k++]; let got=false;
@@ -475,10 +480,19 @@ if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(
     await Promise.all(Array.from({length:Math.min(8,need.length)},worker));
     const ids=new Set(list.map(f=>String(f.id)));
     for(const u of local) if(!ids.has(String(u.id))){ if(UPQ.ids.has(String(u.id))) out.push(u); else await _del(u.id); }   // 아직 서버에 못 올린 내 파일은 지우지 않음
-    list.forEach(f=>{ const u=have.get(String(f.id)); if(u&&u.buf) out.push(u); });
+    list.forEach(f=>{ const u=have.get(String(f.id)); if(u&&u.buf) out.push(u); else if(isStock(f)&&f!==useStock) out.push({id:String(f.id),name:f.name,size:f.size,at:f.at,kind:f.kind,buf:null,lazy:true}); });
     if(UPQ.ids.size) setTimeout(upqRun,0);
     return out; };
+  DB.fetchOne=async u=>{ const g=await api("getFile",{id:u.id}); if(!g||!g.ok) throw new Error((g&&g.error)||"getFile");
+    u.buf=b64ToBuf(g.b64); delete u.lazy; await _put({id:String(u.id),name:u.name,size:u.size,at:u.at,kind:u.kind,buf:u.buf}); return u; };
 }
+/* 아직 안 받은 지난 재고 파일이면 서버에서 그 파일만 받아 옴 */
+async function ensureBuf(list,what){ const miss=list.filter(u=>u&&!u.buf); if(!miss.length) return true;
+  if(!DB.fetchOne){ toast("파일 내용이 이 PC에 없습니다"); return false; }
+  let done=0; const prog=()=>toast(`${what||"파일"} 서버에서 받는 중 ${done}/${miss.length}…`,60000); prog();
+  let k=0, bad=0; const worker=async()=>{ while(k<miss.length){ const u=miss[k++]; try{ await DB.fetchOne(u); done++; }catch(e){ console.error(e); bad++; } prog(); } };
+  await Promise.all(Array.from({length:Math.min(6,miss.length)},worker));
+  document.getElementById("toastHost").innerHTML=""; if(bad){ toast(`${bad}개 파일을 받지 못했습니다. 인터넷 확인 후 다시 눌러 주세요`,5000); return false; } return true; }
 /* 서버의 규칙·배차 수정본·고친 이유를 이 브라우저 사본으로 받음. 규칙이 바뀌었으면 true */
 async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits."]}); if(!j.ok) throw new Error(j.error);
   const st=j.states||{}; let rulesChanged=false, edits=false;
@@ -1519,7 +1533,7 @@ async function deleteUploads(ids){ ids=ids.filter(id=>S.uploads.some(u=>u.id===i
   Object.keys(S.alc).forEach(k=>{ if(ids.includes(S.alc[k].uid)) delete S.alc[k]; }); S.plan=null; S.models=null;
   if(gone.some(u=>u.kind==="diff")) diffLoadAll();
   const nextStock=S.uploads.find(x=>x.kind!=="alc"&&x.kind!=="diff");
-  if(S.active&&ids.includes(S.active.id)){ if(nextStock) setActive(nextStock); else { S.active=null; S.book=null; S.view=S.uploads.length?"hist":"dash"; render(); } } else render();
+  if(S.active&&ids.includes(S.active.id)){ if(nextStock&&!nextStock.buf) await ensureBuf([nextStock],"재고 파일"); if(nextStock&&nextStock.buf) setActive(nextStock); else { S.active=null; S.book=null; S.view=S.uploads.length?"hist":"dash"; render(); } } else render();
   toast(`${ids.length}개 삭제했습니다.`); }
 function histSync(){ const sel=S.histSel||new Set(), n=sel.size;
   document.querySelectorAll("[data-hsel]").forEach(c=>{ const on=sel.has(c.dataset.hsel); c.checked=on; const r=c.closest(".hrow"); if(r) r.classList.toggle("sel",on); });
@@ -1531,7 +1545,8 @@ function histSync(){ const sel=S.histSel||new Set(), n=sel.size;
   document.querySelectorAll("[data-gsel]").forEach(b=>{ const ids=S.uploads.filter(u=>minuteKey(u.at)===b.dataset.gsel).map(u=>u.id); b.textContent=ids.length&&ids.every(id=>sel.has(id))?"묶음 해제":"묶음 선택"; }); }
 /* 업로드 이력: 올린 엑셀 원본 받기 (1개는 그대로, 여러 개는 zip 하나로) */
 const XL_MIME={xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",xlsm:"application/vnd.ms-excel.sheet.macroEnabled.12",xls:"application/vnd.ms-excel"};
-async function histDownload(ids){ const list=S.uploads.filter(u=>ids.includes(u.id)&&u.buf); if(!list.length){ toast("받을 파일이 없습니다"); return; }
+async function histDownload(ids){ let list=S.uploads.filter(u=>ids.includes(u.id)); if(!list.length){ toast("받을 파일이 없습니다"); return; }
+  await ensureBuf(list,"엑셀"); list=list.filter(u=>u.buf); if(!list.length) return;
   const mime=n=>XL_MIME[String(n).split(".").pop().toLowerCase()]||"application/octet-stream";
   if(list.length===1){ const u=list[0]; return saveFile(new Blob([u.buf],{type:mime(u.name)}),u.name); }
   if(typeof JSZip==="undefined"){ toast("압축 모듈을 불러오지 못했습니다"); return; }
@@ -1738,7 +1753,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.v){ S.view=t.dataset.v; document.getElementById("gq").value=""; render(); document.getElementById("main").scrollTop=0; document.querySelectorAll(".wrap").forEach(e=>e.scrollTop=0); window.scrollTo(0,0); return; }
   if(t.dataset.find){ e.preventDefault(); const gq=document.getElementById("gq"); gq.value=t.dataset.find; S.view="search"; render(); return; }
   if(t.dataset.goto){ const q=document.getElementById("gq").value.trim(); S.filter[t.dataset.goto]=q; S.view="s:"+t.dataset.goto; render(); return; }
-  if(t.dataset.load){ const u=S.uploads.find(x=>x.id===t.dataset.load); if(u){ setActive(u); toast(`${u.name} 데이터로 전환했습니다.`);} return; }
+  if(t.dataset.load){ const u=S.uploads.find(x=>x.id===t.dataset.load); if(u){ (async()=>{ if(!(await ensureBuf([u],"재고 파일"))) return; setActive(u); toast(`${u.name} 데이터로 전환했습니다.`); })(); } return; }
   if(t.dataset.del){ const u=S.uploads.find(x=>x.id===t.dataset.del); if(!u) return;
     if(!(await confirmBox(`'${u.name}' 업로드 기록을 삭제할까요? 되돌릴 수 없습니다.`,"삭제"))) return;
     await deleteUploads([u.id]); return; }
@@ -3898,7 +3913,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06c";
+const APP_VER="2026-12-06d";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
@@ -3914,7 +3929,7 @@ async function loadData(){
   for(const u of S.uploads.filter(u=>u.kind==="alc").reverse()){ try{ const a=parseAlcBook(parseBook(u.buf)); if(a&&a.date){ const dest=alcDestFor(a,u.name); if(dest) S.alc[alcKey(dest.key,a.date)]=Object.assign(a,{at:u.at,uid:u.id,buf:u.buf,destKey:dest.key}); } }catch(e){ console.error(e); } }
   try{ diffLoadAll(); }catch(e){ console.error(e); }
   const stockUps=S.uploads.filter(u=>u.kind!=="alc"&&u.kind!=="diff");
-  const want=LS.get("dispatch.active"); const rec=stockUps.find(u=>u.id===want)||stockUps[0];
+  const want=LS.get("dispatch.active"); const rec=stockUps.find(u=>u.id===want&&u.buf)||stockUps.find(u=>u.buf);
   if(USE_API) document.getElementById("toastHost").innerHTML="";
   if(rec){ try{ setActive(rec); return; }catch(e){ console.error(e); } }
   render();
