@@ -3977,7 +3977,7 @@ function srvExpired(){ if(!AUTH.me) return; AUTH.me=null; SRV.token=null; try{ l
 
 /* 권한별 잠금: 화면 컨트롤을 끄고, 혹시 눌려도 이벤트를 막음 */
 const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
-const LOCK_RULES='[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
+const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
 function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
 function applyRoleLocks(){ const sel=lockSel(); document.body.dataset.role=AUTH.me?AUTH.me.role:""; if(!sel) return;
   document.querySelectorAll("#main "+sel.split(",").join(",#main ")).forEach(el=>{ el.disabled=true; el.classList.add("locked"); el.title=AUTH.me.role==="edit"?"배차 규칙은 마스터만 수정할 수 있습니다":"조회 권한은 수정할 수 없습니다"; });
@@ -4014,7 +4014,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06m";
+const APP_VER="2026-12-06n";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
