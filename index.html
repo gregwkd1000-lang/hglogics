@@ -1380,6 +1380,7 @@ function renderSheet(m,sh){
       <div class="cap">${esc(sh.name)}${sh.hidden?` <span class="pill">숨김 시트</span>`:""}<small id="capSub"></small></div>
       <label class="fsearch" for="fq"><span aria-hidden="true" style="color:var(--faint)">⌕</span><input id="fq" type="search" placeholder="이 탭에서 찾기" value="${esc(q)}" autocomplete="off"></label>
       <label class="tg" for="hc"><input id="hc" type="checkbox" ${S.showHiddenCols?"checked":""}> 숨긴 열 보기</label>
+      ${R3_SHEETS.includes(sh.name)?`<label class="tg" for="r3" title="날짜 열은 오늘 포함 최근 3일만 보여 줌 (엑셀 받기·계산에는 영향 없음)"><input id="r3" type="checkbox" ${recent3On()?"checked":""}> 최근 3일만</label>`:""}
       <span class="count" id="cnt"></span>${SE_SHEETS.includes(sh.name)?`${can("upload")?`<button class="btn sm primary" data-seopen="1" title="수식 칸은 자동 계산, 나머지 칸에 직접 입력">✎ 수기 입력</button>`:""}${S.sedits&&S.sedits[sh.name]&&Object.keys(S.sedits[sh.name]).length?`<span class="pill">수기 입력 ${Object.keys(S.sedits[sh.name]).length}칸 반영</span><button class="btn sm" data-seact="xlsx">엑셀로 받기</button>`:""}`:""}
     </div>
     ${SE_SHEETS.includes(sh.name)?`<div class="wrap sfbar" id="sfbar"></div>`:""}
@@ -1390,7 +1391,19 @@ function renderSheet(m,sh){
   const fq=document.getElementById("fq"); let t;
   fq.addEventListener("input",()=>{ clearTimeout(t); t=setTimeout(()=>{ S.filter[sh.name]=fq.value; drawGrid(sh); },160); });
   document.getElementById("hc").addEventListener("change",e=>{ S.showHiddenCols=e.target.checked; drawGrid(sh); });
+  const r3=document.getElementById("r3"); if(r3) r3.addEventListener("change",e=>{ LS.set("dispatch.recent3",e.target.checked?"1":"0"); drawGrid(sh); });
 }
+/* 입출고 탭: 날짜 열을 최근 3일(오늘 포함, 오늘 이전 날짜 중 마지막 3개)만 보기 · 화면 표시만 바뀜 */
+const R3_SHEETS=["입출고"];
+const recent3On=()=>LS.get("dispatch.recent3")!=="0";
+function recent3Keep(sh,cols){ if(!R3_SHEETS.includes(sh.name)||!recent3On()) return null;
+  const head=Math.min(sh.cfg.head,sh.R); let hr=-1, best=0;
+  for(let r=0;r<head;r++){ const n=cols.filter(c=>sh.raw[r]&&sh.raw[r][c] instanceof Date).length; if(n>best){ best=n; hr=r; } }
+  if(hr<0||best<4) return null;
+  const dcols=cols.filter(c=>sh.raw[hr][c] instanceof Date).sort((a,b)=>sh.raw[hr][a]-sh.raw[hr][b]);
+  const tk=dayKey(new Date()); let le=dcols.filter(c=>dayKey(sh.raw[hr][c])<=tk); if(!le.length) le=dcols;
+  const keep=new Set(le.slice(-3)); const isD=new Set(dcols);
+  return c=>!isD.has(c)||keep.has(c); }
 /* 입고·출고 상세: 분류별 조회 + 높낮이 정렬 */
 function sfState(n){ S.sf=S.sf||{}; return S.sf[n]||(S.sf[n]={f:{},sc:null,sd:"asc",from:"",to:""}); }
 const sfVal=v=>v instanceof Date?String(dayKey(v)):v==null?"":String(v).trim();
@@ -1420,6 +1433,7 @@ function drawGrid(sh){
   const filled = v => !(v==null || (typeof v==="string" && v.trim()===""));
   // 표시할 열
   const cols=[]; for(let c=0;c<sh.C;c++){ if(!sh.colUse[c]) continue; if(sh.colHidden[c] && !S.showHiddenCols) continue; cols.push(c); }
+  { const k3=recent3Keep(sh,cols); if(k3){ const kept=cols.filter(k3); cols.length=0; cols.push(...kept); } }
   // 제목행(caption): 상단에서 값이 1~2개뿐인 행
   const head=Math.min(sh.cfg.head, sh.R); const cap=[]; let hStart=0;
   for(let r=0;r<head;r++){ if(!sh.rowUse[r]) { if(hStart===r) hStart=r+1; continue; }
@@ -3965,7 +3979,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06j";
+const APP_VER="2026-12-06k";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
