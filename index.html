@@ -3053,11 +3053,10 @@ function verLt(a,b){ const x=String(a||"0").split(".").map(Number), y=String(b||
 document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-extdl]"); if(!b) return;
   if(typeof EXT_PKG==="undefined"){ toast("확장 프로그램 파일이 없습니다"); return; }
   const cur=await checkDeliveryExtension(); const name=`hmg-delivery-card_v${EXT_PKG.ver}.zip`;
-  await saveFile(new Blob([b64ToBuf(EXT_PKG.b64)],{type:"application/zip"}),name);
   const st=!cur?`이 크롬에는 <b>설치되어 있지 않거나 연결되지 않았습니다</b> → 아래 "처음 설치"`:verLt(cur,EXT_PKG.ver)?`이 크롬에는 <b>v${esc(cur)}</b>가 설치되어 있습니다 → 아래 "업데이트"로 v${EXT_PKG.ver}로 바꿔 주세요`:`이 크롬에는 이미 최신판 <b>v${esc(cur)}</b>가 설치되어 있습니다 (받을 필요 없음)`;
-  await dialogBox(`<h3 style="margin:0">납품카드 확장 프로그램 v${EXT_PKG.ver}</h3>
+  if(!( await dialogBox(`<h3 style="margin:0">납품카드 확장 프로그램 v${EXT_PKG.ver}</h3>
     <p style="margin:0">${st}</p>
-    <p style="margin:0"><b>받은 파일</b>: ${esc(name)} (다운로드 폴더)</p>
+    <p style="margin:0"><b>[확인]</b>을 누르면 <b>${esc(name)}</b> 파일이 다운로드 폴더에 저장됩니다.</p>
     <p style="margin:0"><b>처음 설치</b></p>
     <ol style="margin:0;padding-left:20px"><li>zip 오른쪽 클릭 → <b>압축 풀기</b> → 나온 <b>hmg-delivery-card</b> 폴더를 <b>C:\통합배차</b>처럼 옮기지 않을 곳에 둡니다 (지우거나 옮기면 확장이 사라짐)</li>
       <li>크롬 주소창에 <b>chrome://extensions</b> → 오른쪽 위 <b>개발자 모드</b> 켜기</li>
@@ -3066,7 +3065,8 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     <p style="margin:0"><b>업데이트</b> (이미 설치한 PC)</p>
     <ol style="margin:0;padding-left:20px"><li>압축을 풀어 나온 파일을 <b>지금 확장이 설치된 폴더에 모두 덮어쓰기</b></li>
       <li><b>chrome://extensions</b>에서 "납품카드 자동발행" 카드의 <b>새로고침(↻)</b> → 버전 확인</li>
-      <li>이 화면과 현대차 화면을 <b>F5</b>로 새로고침 (설정은 그대로 남음)</li></ol>`,"확인",600); });
+      <li>이 화면과 현대차 화면을 <b>F5</b>로 새로고침 (설정은 그대로 남음)</li></ol>`,"확인",600)) ) return;
+  await saveFile(new Blob([b64ToBuf(EXT_PKG.b64)],{type:"application/zip"}),name); });
 function cardRedraw(){ const el=document.getElementById("cardSec"); if(el&&S.plan){ const h=cardHTML(S.plan); if(h) el.outerHTML=h; else el.remove(); } }
 document.addEventListener("change",e=>{ const c=e.target.closest&&e.target.closest("[data-cardsel]"); if(!c) return; S.cardSel=S.cardSel||new Set(); if(c.checked) S.cardSel.add(c.dataset.cardsel); else S.cardSel.delete(c.dataset.cardsel); cardRedraw(); });
 document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-cardact],[data-cardre]"); if(!b||!S.plan) return; const P=S.plan; if(!can("upload")){ toast("조회 권한은 발행할 수 없습니다"); return; }
@@ -3939,7 +3939,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06f";
+const APP_VER="2026-12-06g";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
