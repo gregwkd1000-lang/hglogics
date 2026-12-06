@@ -1446,8 +1446,10 @@ function drawGrid(sh){
     spanAt.set(mg.r1*100000+mg.c1,[rs,cs]);
     for(let r=mg.r1;r<=mg.r2;r++) for(let c=mg.c1;c<=mg.c2;c++) if((r!==mg.r1||c!==mg.c1) && headSet.has(r)===inHead) covered.add(r*100000+c);
   }
-  const txt=(r,c)=>{ let d=sh.disp[r][c]; if(flat && (d===""||d==null)){ const src=mergeVal.get(r*100000+c); if(src) d=sh.disp[src[0]][src[1]]; } return d||""; };
+  const fillSet=new Set();   // 정렬·필터로 병합이 끊긴 칸: 병합 첫 칸 값을 채워 보여 줌
+  const txt=(r,c)=>{ let d=sh.disp[r][c]; if((flat||fillSet.has(r*100000+c)) && (d===""||d==null)){ const src=mergeVal.get(r*100000+c); if(src) d=sh.disp[src[0]][src[1]]; } return d||""; };
   if(q){ bodyRows=bodyRows.filter(r=>cols.some(c=>txt(r,c).toLowerCase().includes(q))); }
+  const mv=(r,c)=>{ let v=sh.raw[r][c]; if(v==null||v===""){ const src=mergeVal.get(r*100000+c); if(src) v=sh.raw[src[0]][src[1]]; } return v; };
   const sfH=SE_SHEETS.includes(sh.name)?seHeader(sh):null;
   if(sfH){ const st=sfState(sh.name); const key=sfKeyCols(sh,sfH);
     bodyRows=bodyRows.filter(r=>key.some(c=>{ const v=sh.raw[r][c]; return v!=null&&String(v).trim()!==""; }));   // 수식만 있는 빈 줄 숨김
@@ -1455,16 +1457,24 @@ function drawGrid(sh){
     if(st.from) bodyRows=bodyRows.filter(r=>{ const d=sh.raw[r][sfH.col("일자")]; return d instanceof Date&&dayKey(d)>=st.from; });
     if(st.to) bodyRows=bodyRows.filter(r=>{ const d=sh.raw[r][sfH.col("일자")]; return d instanceof Date&&dayKey(d)<=st.to; });
     if(st.sc!=null){ const c=st.sc, dir=st.sd==="desc"?-1:1; const kv=v=>v instanceof Date?+v:v;
-      bodyRows=[...bodyRows].sort((a,b)=>{ const x=kv(sh.raw[a][c]), y=kv(sh.raw[b][c]); const ex=x==null||x==="", ey=y==null||y===""; if(ex||ey) return ex===ey?a-b:(ex?1:-1);
+      bodyRows=[...bodyRows].sort((a,b)=>{ const x=kv(mv(a,c)), y=kv(mv(b,c)); const ex=x==null||x==="", ey=y==null||y===""; if(ex||ey) return ex===ey?a-b:(ex?1:-1);
         const d=(typeof x==="number"&&typeof y==="number")?x-y:String(x).localeCompare(String(y),"ko",{numeric:true}); return d?d*dir:a-b; }); }
     sfSummary(sh,sfH,bodyRows); }
   // 머리줄 눌러 정렬하는 탭(입고·출고 상세 외): 비정기 납품은 납품 일자, 처음엔 최근 날짜가 위로
   const srtName=SORT_SHEETS[sh.name]; const srtH=!sfH&&srtName?findHeader(sh,[srtName]):null;
   if(srtH){ const st=sfState(sh.name); if(st.sc==null){ st.sc=srtH.col(srtName); st.sd="desc"; } const c=st.sc, dir=st.sd==="desc"?-1:1; const kv=v=>v instanceof Date?+v:v;
-    bodyRows=[...bodyRows].sort((a,b)=>{ const x=kv(sh.raw[a][c]), y=kv(sh.raw[b][c]); const ex=x==null||x==="", ey=y==null||y===""; if(ex||ey) return ex===ey?a-b:(ex?1:-1);
-      const d=(typeof x==="number"&&typeof y==="number")?x-y:String(x).localeCompare(String(y),"ko",{numeric:true}); return d?d*dir:(a-b)*dir; }); }
+    bodyRows=[...bodyRows].sort((a,b)=>{ const x=kv(mv(a,c)), y=kv(mv(b,c)); const ex=x==null||x==="", ey=y==null||y===""; if(ex||ey) return ex===ey?a-b:(ex?1:-1);
+      const d=(typeof x==="number"&&typeof y==="number")?x-y:String(x).localeCompare(String(y),"ko",{numeric:true}); return d?d*dir:a-b; }); }   // 같은 값끼리는 원래 순서(병합 묶음 유지)
   const sortable=sfH?new Map([[sfH.row,true]]):srtH?new Map([[srtH.row,srtH.col(srtName)]]):new Map();
   const total=bodyRows.length; const shown=bodyRows.slice(0,S.limitAll?Infinity:ROW_LIMIT);
+  if(!flat){ const pos=new Map(shown.map((r,i)=>[r,i]));
+    for(const mg of sh.merges){ if(headSet.has(mg.r1)) continue; let cs=0; for(let c=mg.c1;c<=mg.c2;c++) if(colPos.has(c)) cs++; if(!cs) continue;
+      for(let r=mg.r1;r<=mg.r2;r++) for(let c=mg.c1;c<=mg.c2;c++){ covered.delete(r*100000+c); spanAt.delete(r*100000+c); }
+      const vis=[]; for(let r=mg.r1;r<=mg.r2;r++) if(pos.has(r)) vis.push(r);
+      if(!vis.length) continue;
+      const ok=vis[0]===mg.r1&&vis.every((r,i)=>pos.get(r)===pos.get(vis[0])+i);
+      if(ok){ if(vis.length>1||cs>1){ spanAt.set(mg.r1*100000+mg.c1,[vis.length,cs]); for(const r of vis) for(let c=mg.c1;c<=mg.c2;c++) if(r!==mg.r1||c!==mg.c1) covered.add(r*100000+c); } }
+      else for(const r of vis) for(let c=mg.c1;c<=mg.c2;c++) fillSet.add(r*100000+c); } }
   document.getElementById("cnt").textContent = q ? `${fmtN(total)}행 일치` : `${fmtN(total)}행 · ${cols.length}열`;
   const fzCols = window.innerWidth>700 ? cols.filter(c=>c<sh.cfg.freeze).length : Math.min(1,cols.filter(c=>c<sh.cfg.freeze).length);
   const hl = s => { const e=esc(s); if(!q) return e.replace(/\n/g,"<br>"); const i=s.toLowerCase().indexOf(q); if(i<0) return e.replace(/\n/g,"<br>"); return esc(s.slice(0,i)).replace(/\n/g,"<br>")+"<mark>"+esc(s.slice(i,i+q.length))+"</mark>"+esc(s.slice(i+q.length)).replace(/\n/g,"<br>"); };
@@ -3955,7 +3965,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06i";
+const APP_VER="2026-12-06j";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
