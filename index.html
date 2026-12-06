@@ -1582,15 +1582,26 @@ document.addEventListener("click",async e=>{ const t=e.target.closest&&e.target.
   await deleteUploads(ids); });
 
 /* ---------- 전체 검색 ---------- */
+/* 열 이름: 탭의 머리글 줄(제목 줄 아래 ~ 데이터 시작 전) 글자를 위→아래로 이어 붙임 (병합 칸은 병합 첫 칸 값) */
+function sheetColLabels(sh,cols){ const filled=v=>!(v==null||(typeof v==="string"&&v.trim()===""));
+  const head=Math.min(sh.cfg.head,sh.R); let hStart=0;
+  for(let r=0;r<head;r++){ if(!sh.rowUse[r]){ if(hStart===r) hStart=r+1; continue; }
+    const vals=cols.map(c=>sh.raw[r][c]).filter(filled); if(r===hStart&&vals.length<=2&&head-r>1) hStart=r+1; }
+  const mv=new Map(); for(const mg of sh.merges||[]) for(let r=mg.r1;r<=mg.r2;r++) for(let c=mg.c1;c<=mg.c2;c++) mv.set(r*100000+c,[mg.r1,mg.c1]);
+  const out={}; cols.forEach(c=>{ const parts=[]; for(let r=hStart;r<head;r++){ if(!sh.rowUse[r]) continue; const m=mv.get(r*100000+c); const [rr,cc]=m||[r,c];
+      const t=String((sh.disp[rr]&&sh.disp[rr][cc])??"").replace(/\s+/g," ").trim(); if(t&&parts[parts.length-1]!==t) parts.push(t); }
+    out[c]=parts.join(" · ")||`${XLSX.utils.encode_col(c)}열 (머리글 없음)`; });
+  return out; }
 function renderSearch(m,q){
   const ql=q.toLowerCase(); let h=`<div class="wrap gres"><h3 style="margin:0;font-size:14px">‘${esc(q)}’ 전체 탭 검색 결과</h3>`; let any=false;
   for(const sh of S.book.sheets){
     const cols=[]; for(let c=0;c<sh.C;c++) if(sh.colUse[c] && (!sh.colHidden[c]||S.showHiddenCols)) cols.push(c);
     const hits=[]; for(let r=sh.cfg.head;r<sh.R;r++){ if(!sh.rowUse[r]) continue; if(cols.some(c=>String(sh.disp[r][c]).toLowerCase().includes(ql))) hits.push(r); }
     if(!hits.length) continue; any=true;
-    const show=cols.slice(0,10);
+    // 찾은 줄에 값이 있는 열만 (최대 16열) + 열 이름 표시
+    const hs=hits.slice(0,30); const show=cols.filter(c=>hs.some(r=>String(sh.disp[r][c]??"").trim()!=="")).slice(0,16); const lbl=sheetColLabels(sh,show);
     h+=`<div class="grp"><h4>${esc(sh.name)} <span class="count">${fmtN(hits.length)}행</span> <button class="btn sm" data-goto="${esc(sh.name)}">탭에서 보기</button></h4>
-      <div class="panel" style="max-height:260px"><table class="mini"><tbody>${hits.slice(0,30).map(r=>`<tr><td class="zero">${r+1}</td>${show.map(c=>{const v=sh.raw[r][c]; return `<td class="${typeof v==="number"?"num":""}">${esc(sh.disp[r][c]).replace(/\n/g," ")}</td>`}).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+      <div class="panel" style="max-height:300px"><table class="mini"><thead><tr><th class="zero">행</th>${show.map(c=>`<th class="${hs.some(r=>typeof sh.raw[r][c]==="number")?"num":""}" title="${esc(lbl[c])} (${XLSX.utils.encode_col(c)}열)">${esc(lbl[c])}</th>`).join("")}</tr></thead><tbody>${hits.slice(0,30).map(r=>`<tr><td class="zero">${r+1}</td>${show.map(c=>{const v=sh.raw[r][c]; return `<td class="${typeof v==="number"?"num":""}">${esc(sh.disp[r][c]).replace(/\n/g," ")}</td>`}).join("")}</tr>`).join("")}</tbody></table></div></div>`;
   }
   if(!any) h+=`<p class="note">일치하는 데이터가 없습니다. 품번은 일부만 입력해도 찾을 수 있습니다 (예: 2BEA).</p>`;
   m.innerHTML=h+`</div>`;
@@ -3944,7 +3955,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06h";
+const APP_VER="2026-12-06i";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
