@@ -233,6 +233,10 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 .dt td.q{font-size:12px;color:#444444;text-align:right}
 .dt td.p{font-weight:700}
 .hrow .who-up{font-size:12px;color:var(--text,inherit);white-space:nowrap}
+.btn.mtg-man{background:#1E8E3E;border-color:#137333;color:#fff}
+.btn.mtg-man:hover:not(:disabled){background:#137333;border-color:#0D652D;color:#fff}
+.btn.mtg-prog{background:#1A73E8;border-color:#1557B0;color:#fff}
+.btn.mtg-prog:hover:not(:disabled){background:#1557B0;border-color:#0B4A9A;color:#fff}
 .btn.extdl{background:#D93025;border-color:#B3261E;color:#fff}
 .btn.extdl:hover:not(:disabled){background:#B3261E;border-color:#8C1D18;color:#fff}
 .dt td.p.pe{padding:3px 4px}
@@ -814,7 +818,11 @@ async function outInsert(){ const P=S.plan; if(!P) return; if(!can("upload")){ t
   if(st.manual) warn.push(`이 날짜(${fmtMD(P.date)})로 직접 입력한 줄이 이미 ${st.manual}줄 있습니다. 확정하면 겹칠 수 있습니다.`);
   if(st.auto.length) warn.push(`이미 확정한 ${fmtMD(P.date)} 출고 ${st.auto.length}줄을 지금 표로 바꿉니다.`);
   const offs=(P.off||[]).length?` · 쉬는 차량 ${P.off.join(", ")} 반영됨`:"";
-  const ok=await dialogBox(`<h3 style="margin:0">${fmtDate(P.date)} 출고 확정</h3>
+  const basis=(()=>{ const used=P.dests.filter(d=>d.trips.some((t,ti)=>!t.next&&d.rows.some(r=>(Number(r.qty[ti])||0)>0&&r.pn)));
+    const man=used.filter(d=>d.manualOn), nm=d=>esc(String(d.short||d.key||d.name).replace(/\n/g," "));
+    if(!man.length) return "프로그램 배차 기준"; if(man.length===used.length) return "관리자 배차 기준";
+    return `관리자 배차 기준 (${man.map(nm).join("·")}) · 나머지 프로그램 배차 기준`; })();
+  const ok=await dialogBox(`<h3 style="margin:0">${fmtDate(P.date)} 출고 확정 <span style="color:#D93025;font-weight:700;margin-left:8px">${basis}</span></h3>
     <p style="margin:0">아래 그대로 재고 엑셀 <b>출고 상세</b> 탭 ${start0+1}~${start0+rows.length}행에 기입됩니다. 실제로 간 차량·수량과 다르면 <b>취소</b>하고 배차표를 고친 뒤 다시 누르세요.${offs}</p>
     <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px"><table class="mini" style="margin:0"><thead style="position:sticky;top:0;background:var(--surface)"><tr><th class="num">행</th><th class="num">구분</th><th>일자</th><th>납품처</th><th>톤수</th><th class="num">차량</th><th>기사</th><th>품번</th><th class="num">수량</th><th class="num">파렛트</th><th>비고</th></tr></thead><tbody>${tbl}</tbody></table></div>
     <p style="margin:0"><b>출고 탭(${md})에 더해지는 값</b> · ${Object.entries(veh).map(([k,v])=>`${esc(k)}(${esc(v.ton)}) ${v.n}회 ${v.p}파렛트 ${fmtN(v.q)}개`).join(" · ")}</p>
@@ -3220,7 +3228,7 @@ function renderPlan(m){
       ${P.date instanceof Date&&dayKey(P.date)===tk&&RULES.dests.some(d=>d.method==="alc"&&!alcFor(d,now))?`<span class="pill warn" title="오늘 생산계획(ALC) 파일이 없는 납품처는 재고 평균으로 계산됩니다 (부정확)">오늘 ALC 없음: ${RULES.dests.filter(d=>d.method==="alc"&&!alcFor(d,now)).map(d=>esc((d.short||d.key).replace(/\n/g," "))).join(", ")} → 올려 주세요</span>`:""}
       <span class="pill${P.edited&&!P.manualOn?"":" good"}">${twin(["관리자 납품계획 그대로","자동 계산","수정됨"],P.manualOn?0:P.edited?2:1)}</span>
       ${P.manualAvail?`<button class="btn${S.cmpView?" primary":""}" data-pact="cmpView" title="왼쪽 프로그램 배차표, 오른쪽 관리자 배차표를 나란히 보고 다른 칸을 표시">${twin(["관리자 배차와 비교","비교 닫기"],S.cmpView?1:0)}</button>`:""}
-      ${P.manualAvail&&!S.cmpView?`<button class="btn" data-pact="manualToggle" title="이 날짜에 관리자가 짠 납품계획이 들어 있습니다">${twin(["프로그램 배차로 보기","관리자 배차로 보기"],P.manualOn?0:1)}</button>`:""}
+      ${P.manualAvail&&!S.cmpView?`<button class="btn ${P.manualOn?"mtg-prog":"mtg-man"}" data-pact="manualToggle" title="이 날짜에 관리자가 짠 납품계획이 들어 있습니다">${twin(["프로그램 배차로 보기","관리자 배차로 보기"],P.manualOn?0:1)}</button>`:""}
       <span class="spacer"></span>
       ${P.edited?`<button class="btn" data-pact="regen" title="표에서 직접 고친 수량·차량을 지우고 지금 규칙으로 새로 계산">고친 내용 지우고 자동 계산</button>`:""}
       ${(()=>{ try{ const byD=alcUploadsFor(P.date); const n=Object.values(byD).filter(L=>L.length>=2).length; return n?`<button class="btn" data-pact="chgView" title="같은 날짜 납품계획 파일을 두 번 이상 올린 납품처: 바로 전에 올린 파일과 달라진 점">변경사항 <span class="pill warn" style="margin-left:2px">${n}곳</span></button>`:""; }catch(e){ return ""; } })()}
@@ -4036,7 +4044,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06r";
+const APP_VER="2026-12-06s";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
