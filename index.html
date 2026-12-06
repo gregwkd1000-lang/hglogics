@@ -473,7 +473,7 @@ window.addEventListener("beforeunload",e=>{ if(USE_API&&UPQ.ids.size){ e.prevent
 if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(DB);
   DB.put=async rec=>{ const ok=await _put(rec); if(!srvCanWrite()) return false;
     UPQ.ids.add(String(rec.id)); upqSave(); upqChip(); setTimeout(upqRun,0); return ok; };
-  DB.del=async id=>{ await _del(id); const was=UPQ.ids.delete(String(id)); if(was){ upqSave(); upqChip(); } if(!srvCanWrite()) return false;
+  DB.del=async id=>{ if(!canDelUp()) return false; await _del(id); const was=UPQ.ids.delete(String(id)); if(was){ upqSave(); upqChip(); } if(!srvCanWrite()) return false;
     try{ const j=await api("delFile",{id}); api("delStates",{prefix:`dispatch.plan.${id}.`}).catch(()=>{}); return !!j.ok; }catch(e){ srvFail(e); return false; } };
   DB.all=async()=>{ const local=await _all(); let list;
     try{ const j=await api("listFiles",{}); if(!j.ok) return local; list=j.files; }catch(e){ console.error(e); SRV.online=false; return local; }
@@ -1568,26 +1568,28 @@ function layoutSticky(gw,fz){
 // 같은 분(分)에 올린 파일끼리 묶어서 보여 주고, 묶음째 · 골라서 삭제
 const minuteKey=t=>{ const d=new Date(t); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`; };
 function renderHist(m){
+  const delOk=canDelUp();
   const groups=[]; S.uploads.forEach(u=>{ const k=minuteKey(u.at); let g=groups.find(x=>x.k===k); if(!g){ g={k,at:u.at,list:[]}; groups.push(g); } g.list.push(u); });
   S.histSel=S.histSel||new Set(); [...S.histSel].forEach(id=>{ if(!S.uploads.some(u=>u.id===id)) S.histSel.delete(id); });
   const row=u=>`<div class="hrow ${S.active&&u.id===S.active.id?"active":""} ${S.histSel.has(u.id)?"sel":""}" data-hrow="${u.id}"><input type="checkbox" class="hsel" data-hsel="${u.id}" ${S.histSel.has(u.id)?"checked":""} aria-label="${esc(u.name)} 선택">
       <span class="nm" data-hpick="${u.id}" title="${esc(u.name)} · 눌러서 선택">${esc(u.name)}</span><span class="tm">${new Date(u.at).toLocaleString("ko-KR")}</span><span class="tm">${fmtN(u.size/1024)} KB</span>
       <span class="pill ${u.kind==="alc"||u.kind==="diff"?"":"good"}">${u.kind==="alc"?"생산계획(ALC)":u.kind==="diff"?"재고 오차 내역":"재고 파일"}</span>
       ${u.kind==="alc"||u.kind==="diff"?"":(S.active&&u.id===S.active.id?`<span class="pill good">사용 중</span>`:`<button class="btn sm" data-load="${u.id}">불러오기</button>`)}
-      <button class="btn sm ghost" data-hdl="${u.id}" title="올린 엑셀 원본 그대로 내 PC에 저장">받기</button><button class="btn sm ghost danger" data-del="${u.id}">삭제</button></div>`;
+      <button class="btn sm ghost" data-hdl="${u.id}" title="올린 엑셀 원본 그대로 내 PC에 저장">받기</button>${delOk?`<button class="btn sm ghost danger" data-del="${u.id}">삭제</button>`:""}</div>`;
   m.innerHTML=`<div class="wrap dash"><section class="sec"><h3>업로드 이력 <small>${USE_API?"서버에 저장되어 모두가 함께 보는 엑셀 파일":"이 브라우저에 저장된 엑셀 파일"} · 같은 시각(분)에 올린 파일끼리 묶음</small></h3>
   ${S.uploads.length?`<div class="histbar" id="histBar"><span class="hcnt" id="hCnt">${S.histSel.size}개 선택됨</span>
       <button class="btn sm" data-hall>${S.uploads.every(u=>S.histSel.has(u.id))?"전체 해제":"전체 선택"}</button>
       <button class="btn sm ghost" data-hnone ${S.histSel.size?"":"disabled"}>선택 해제</button>
       <button class="btn sm" data-dlsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 받기</button>
-      <button class="btn sm danger" data-delsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 삭제</button>
-      <span class="note">파일 이름을 눌러도 선택돼요 · Shift 누르고 고르면 사이 파일까지 한 번에 · 선택한 파일만 지웁니다</span></div>`:""}
+      ${delOk?`<button class="btn sm danger" data-delsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 삭제</button>`:""}
+      <span class="note">파일 이름을 눌러도 선택돼요 · Shift 누르고 고르면 사이 파일까지 한 번에 · ${delOk?"선택한 파일만 지웁니다":"🔒 업로드 삭제는 마스터만 할 수 있어요"}</span></div>`:""}
   <div class="panel hist" style="max-height:none">${groups.length? groups.map(g=>`<div class="hgrp"><div class="hghead"><b>${new Date(g.at).toLocaleString("ko-KR",{dateStyle:"short",timeStyle:"short"})}</b><span class="note">${g.list.length}개</span><span class="spacer"></span>
-      <button class="btn sm ghost" data-gsel="${esc(g.k)}">${g.list.every(u=>S.histSel.has(u.id))?"묶음 해제":"묶음 선택"}</button><button class="btn sm danger" data-gdel="${esc(g.k)}">이 시각 업로드 ${g.list.length}개 모두 삭제</button></div>
+      <button class="btn sm ghost" data-gsel="${esc(g.k)}">${g.list.every(u=>S.histSel.has(u.id))?"묶음 해제":"묶음 선택"}</button>${delOk?`<button class="btn sm danger" data-gdel="${esc(g.k)}">이 시각 업로드 ${g.list.length}개 모두 삭제</button>`:""}</div>
       ${g.list.map(row).join("")}</div>`).join("") : `<div class="hrow"><span class="nm" style="color:var(--muted)">저장된 파일이 없습니다.</span></div>`}</div>
   ${S.persisted?"":`<p class="note">이 브라우저에서는 저장 공간을 쓸 수 없어 새로고침하면 이력이 사라집니다.</p>`}</section></div>`;
 }
-async function deleteUploads(ids){ ids=ids.filter(id=>S.uploads.some(u=>u.id===id)); if(!ids.length) return;
+async function deleteUploads(ids){ if(!canDelUp()){ toast("업로드 삭제는 마스터만 할 수 있습니다"); return; }
+  ids=ids.filter(id=>S.uploads.some(u=>u.id===id)); if(!ids.length) return;
   const gone=S.uploads.filter(u=>ids.includes(u.id));
   SRV.busy=true; try{ for(const id of ids) await DB.del(id); } finally{ SRV.busy=false; }
   S.uploads=S.uploads.filter(x=>!ids.includes(x.id)); if(S.histSel) ids.forEach(id=>S.histSel.delete(id));
@@ -1627,6 +1629,7 @@ document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closes
   if(t.dataset.hnone!=null) S.histSel.clear(); else { const all=S.uploads.every(u=>S.histSel.has(u.id)); S.uploads.forEach(u=>all?S.histSel.delete(u.id):S.histSel.add(u.id)); } histSync(); });
 document.addEventListener("click",async e=>{ const t=e.target.closest&&e.target.closest("[data-gdel],[data-gsel],[data-delsel]"); if(!t||t.disabled) return;
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 삭제할 수 없습니다"); return; }
+  if(t.dataset.gsel==null&&!canDelUp()){ toast("업로드 삭제는 마스터만 할 수 있습니다"); return; }
   S.histSel=S.histSel||new Set();
   if(t.dataset.gsel!=null){ const ids=S.uploads.filter(u=>minuteKey(u.at)===t.dataset.gsel).map(u=>u.id); const all=ids.every(id=>S.histSel.has(id)); ids.forEach(id=>all?S.histSel.delete(id):S.histSel.add(id)); histSync(); return; }
   const ids=t.dataset.gdel!=null?S.uploads.filter(u=>minuteKey(u.at)===t.dataset.gdel).map(u=>u.id):[...S.histSel];
@@ -1826,7 +1829,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.find){ e.preventDefault(); const gq=document.getElementById("gq"); gq.value=t.dataset.find; S.view="search"; render(); return; }
   if(t.dataset.goto){ const q=document.getElementById("gq").value.trim(); S.filter[t.dataset.goto]=q; S.view="s:"+t.dataset.goto; render(); return; }
   if(t.dataset.load){ const u=S.uploads.find(x=>x.id===t.dataset.load); if(u){ (async()=>{ if(!(await ensureBuf([u],"재고 파일"))) return; setActive(u); toast(`${u.name} 데이터로 전환했습니다.`); })(); } return; }
-  if(t.dataset.del){ const u=S.uploads.find(x=>x.id===t.dataset.del); if(!u) return;
+  if(t.dataset.del){ const u=S.uploads.find(x=>x.id===t.dataset.del); if(!u) return; if(!canDelUp()){ toast("업로드 삭제는 마스터만 할 수 있습니다"); return; }
     if(!(await confirmBox(`'${u.name}' 업로드 기록을 삭제할까요? 되돌릴 수 없습니다.`,"삭제"))) return;
     await deleteUploads([u.id]); return; }
   const a=t.dataset.act;
@@ -3865,7 +3868,8 @@ function diffNear(pn,date,days=3){ if(!S.diff||!date) return []; const t=+date; 
 const AUTH={db:null,ready:false,members:[],me:null,local:false,unsub:null};
 const ROLE_KO={view:"조회만",edit:"관리자",admin:"마스터"};
 const can=what=>{ const r=AUTH.me&&AUTH.me.role; if(!r) return false; if(r==="admin") return true;
-  if(r==="edit") return what!=="rules"&&what!=="members"; return false; };   // view: 아무것도 수정 못 함
+  if(r==="edit") return what!=="rules"&&what!=="members"&&what!=="delUpload"; return false; };   // 업로드 삭제는 마스터만
+const canDelUp=()=>typeof AUTH==="undefined"||!AUTH.me||can("delUpload");   // view: 아무것도 수정 못 함
 async function sha(s){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
 const memberId=async name=>"m"+(await sha("member:"+name.trim())).slice(0,24);
 function localMembers(){ try{ return JSON.parse(localStorage.getItem("dispatch.members")||"[]"); }catch(e){ return []; } }
@@ -4010,7 +4014,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06l";
+const APP_VER="2026-12-06m";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
