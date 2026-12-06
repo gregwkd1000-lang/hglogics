@@ -19,7 +19,7 @@
   --fg:#17212b; --muted:#5d6b79; --faint:#8a96a3;
   --accent:#1d5b86; --accent-soft:#dde9f2; --accent-fg:#ffffff;
   --head:#e6ebf0; --head-fg:#26323e;
-  --neg:#b42318; --pos:#17663a; --warn:#9a5b00; --warn-soft:#fbefd9; --total:#f4f0e2;
+  --neg:#b42318; --pos:#17663a; --warn:#9a5b00; --warn-soft:#fbefd9; --total:#f4f0e2; --hi-red:#c8102e; --hi-blue:#0b57d0;
   --font:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
   --r:6px;
@@ -29,13 +29,13 @@
   --fg:#e4e9ee; --muted:#9aa7b4; --faint:#6d7a87;
   --accent:#6aaee0; --accent-soft:#1c3346; --accent-fg:#0d1720;
   --head:#202a35; --head-fg:#d7dee5;
-  --neg:#f07a6e; --pos:#5fc489; --warn:#e3a94a; --warn-soft:#3a2c14; --total:#262418; color-scheme:dark}}
+  --neg:#f07a6e; --pos:#5fc489; --warn:#e3a94a; --warn-soft:#3a2c14; --total:#262418; --hi-red:#ff6b6b; --hi-blue:#7fb0ff; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#11161c; --surface:#171e26; --surface-2:#1d2630; --line:#2a3540; --line-strong:#3b4855;
   --fg:#e4e9ee; --muted:#9aa7b4; --faint:#6d7a87;
   --accent:#6aaee0; --accent-soft:#1c3346; --accent-fg:#0d1720;
   --head:#202a35; --head-fg:#d7dee5;
-  --neg:#f07a6e; --pos:#5fc489; --warn:#e3a94a; --warn-soft:#3a2c14; --total:#262418; color-scheme:dark}
+  --neg:#f07a6e; --pos:#5fc489; --warn:#e3a94a; --warn-soft:#3a2c14; --total:#262418; --hi-red:#ff6b6b; --hi-blue:#7fb0ff; color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.5;display:flex;flex-direction:column}
@@ -138,6 +138,12 @@ table.xl tbody tr:hover td{background:var(--surface-2)}
 #uploadBtn:hover:not(:disabled){background:#FFC800;border-color:#C99F00;color:#1a1a1a}
 #uploadBtn:disabled{background:#F3E6A6;border-color:#E3D38A;color:#6b6440}
 table.xl td.xf{color:#1a1a1a}
+/* 탭별 강조 표시 (2026-12-06l) */
+table.xl td.hiY,table.xl tbody tr:hover td.hiY{background:#fff7c9;color:#1a1a1a}
+table.xl td.hiN,table.xl tbody tr:hover td.hiN{background:#ffe14d;color:#1a1a1a;font-weight:700}
+table.xl td.hiP,table.xl tbody tr:hover td.hiP{background:#e6dcfa;color:#1a1a1a}
+table.xl td.fgR{color:var(--hi-red);font-weight:700}
+table.xl td.fgB{color:var(--hi-blue);font-weight:700}
 table.xl td.msel{background:#cfe3fb!important;color:#0b2a4a;box-shadow:inset 0 0 0 1.5px #1d6fd8}
 #mselBar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:55;display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.22);font-size:13.5px;max-width:calc(100vw - 32px);flex-wrap:wrap}
 .msedit fieldset{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0;display:flex;flex-direction:column;gap:6px}
@@ -1428,6 +1434,29 @@ document.addEventListener("change",e=>{ const t=e.target; if(!t.closest||!t.clos
 document.addEventListener("click",e=>{ const th=e.target.closest&&e.target.closest("th[data-sortc]"); const rs=e.target.closest&&e.target.closest("[data-sfreset]"); if(!(th||rs)||!S.book) return; const sh=S.book.byName[S.view.slice(2)]; if(!sh) return; const st=sfState(sh.name);
   if(rs){ S.sf[sh.name]={f:{},sc:null,sd:"asc",from:"",to:""}; sfBar(sh); drawGrid(sh); return; }
   const c=Number(th.dataset.sortc); if(st.sc===c) st.sd=st.sd==="asc"?"desc":"asc"; else { st.sc=c; st.sd="asc"; } sfBar(sh); drawGrid(sh); });
+/* 탭별 강조 규칙 — 화면 표시만 (계산·엑셀 받기 영향 없음)
+   고객사 재고: ALC Y01~Y13 줄 옅은 노란 배경 / 입고 상세: 비고 NPC 줄 노란 배경+진한 글씨
+   출고 상세: 가장 최근 출고일의 품번·수량 옅은 보라 배경
+   비정기 납품: 차량번호 '회사 차량' 빨강 진하게 · 품번/수량/사유 '공용기 회수' 파랑 진하게, '경유' 빨강 진하게 */
+function cellHiRule(sh){
+  const txt=(r,c)=>String(sh.disp[r]&&sh.disp[r][c]!=null?sh.disp[r][c]:"");
+  if(sh.name==="고객사 재고"){ const H=findHeader(sh,["품번","ALC"]); if(!H) return null; const ac=H.col("ALC");
+    const rows=new Set(); for(let r=H.row+1;r<sh.R;r++){ const m=/^Y(\d{1,2})$/i.exec(txt(r,ac).trim()); if(m&&+m[1]>=1&&+m[1]<=13) rows.add(r); }
+    return (r,c,sp)=>rows.has(r)&&sp<=1?"hiY":""; }
+  if(sh.name==="입고 상세"){ const H=findHeader(sh,["일자","품번","비고"]); if(!H) return null; const bc=H.col("비고");
+    return r=>/npc/i.test(txt(r,bc))?"hiN":""; }
+  if(sh.name==="출고 상세"){ const H=findHeader(sh,["일자","품번","수량"]); if(!H) return null; const dc=H.col("일자"), pc=H.col("품번"), qc=H.col("수량");
+    let last=0; for(let r=H.row+1;r<sh.R;r++){ const d=sh.raw[r][dc]; if(d instanceof Date&&txt(r,pc).trim()&&dayKey(d)>last) last=dayKey(d); }
+    if(!last) return null;
+    return (r,c)=>(c===pc||c===qc)&&sh.raw[r][dc] instanceof Date&&dayKey(sh.raw[r][dc])===last?"hiP":""; }
+  if(sh.name==="비정기 납품"){ const H=findHeader(sh,["납품일자","품번"]); if(!H) return null;
+    const cc=H.col("납품차량번호"), kc=new Set([H.col("품번"),H.col("수량"),H.col("비정기납품사유")].filter(c=>c!=null));
+    return (r,c,sp,s)=>{ const t=String(s||"").replace(/\s+/g,"");
+      if(c===cc) return t.includes("회사차량")?"fgR":"";
+      if(kc.has(c)){ if(t.includes("경유")) return "fgR"; if(/공용기회/.test(t)) return "fgB"; }
+      return ""; }; }
+  return null;
+}
 function drawGrid(sh){
   const gw=document.getElementById("gw"); const q=(S.filter[sh.name]||"").trim().toLowerCase();
   const filled = v => !(v==null || (typeof v==="string" && v.trim()===""));
@@ -1505,11 +1534,13 @@ function drawGrid(sh){
   h+=`</thead><tbody>`;
   const isNt=sh.name===NOTE_SHEET, ntS=isNt||sh.name===CUST_SHEET, ntWs=isNt?S.book.wb.Sheets[sh.name]:null, ntM=ntS?ntAll(sh.name):null;
   const isSe=SE_SHEETS.includes(sh.name)&&!q; const selSet=isSe&&S.msel&&S.msel.sheet===sh.name?S.msel.cells:null;
+  const hiR=cellHiRule(sh);
   for(const r of shown){
     h+=`<tr${isTot(r)?` class="tot"`:""}${ntS||isSe?` data-r="${r}"`:""}><td class="rh fz" data-ci="-1">${r+1}</td>`;
     for(const c of cols){ const k=r*100000+c; if(!flat && covered.has(k)) continue; const sp=flat?[1,1]:(spanAt.get(k)||[1,1]); const ci=colPos.get(c);
       const v=sh.raw[r][c]; const s=txt(r,c); const isN=typeof v==="number";
       let cls=isN?"n":(typeof v==="string"&&v.includes("\n")?"multi":"t"); if(isN&&v<0) cls+=" neg"; else if(isN&&v===0) cls+=" zero"; if(ci<fzCols) cls+=" fz";
+      if(hiR){ const hc=hiR(r,c,sp[0],s); if(hc) cls+=" "+hc; }
       if(selSet&&selSet.has(r+","+c)) cls+=" msel";
       let st="", nt=false; if(isNt){ const x=ntWs[XLSX.utils.encode_cell({r,c})]; const bg=xlFill(x&&x.s); if(bg){ st=` style="background-color:${bg}"`; cls+=" xf"; } } if(ntS&&ntM.has(r+","+c)){ nt=true; cls+=" hasnote"; }
       h+=`<td class="${cls}"${st}${sp[0]>1?` rowspan="${sp[0]}"`:""}${sp[1]>1?` colspan="${sp[1]}"`:""} data-ci="${ci}"${ntS||isSe?` data-c="${c}"`:""}${nt?` data-note="1"`:""}${!isN&&!nt&&s.length>40?` title="${esc(s)}"`:""}>${hl(s)}</td>`; }
@@ -3979,7 +4010,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06k";
+const APP_VER="2026-12-06l";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
