@@ -234,8 +234,12 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 .dt td.p{font-weight:700}
 .btn.extdl{background:#D93025;border-color:#B3261E;color:#fff}
 .btn.extdl:hover:not(:disabled){background:#B3261E;border-color:#8C1D18;color:#fff}
-.dt td.p .pdn{margin-left:4px;padding:0 5px;font:700 11px/16px inherit;border:1px solid #c9302c;color:#c9302c;background:#fff;border-radius:4px;cursor:pointer;vertical-align:1px}
-.dt td.p .pdn:hover{background:#c9302c;color:#fff}
+.dt td.p .pud{display:inline-flex;gap:2px;margin-left:4px;vertical-align:1px}
+.dt td.p .pdn{padding:0 4px;font:700 11px/16px inherit;border:1px solid #c9302c;color:#c9302c;background:#fff;border-radius:4px;cursor:pointer}
+.dt td.p .pdn:hover:not(:disabled){background:#c9302c;color:#fff}
+.dt td.p .pdn.up{border-color:#1a73e8;color:#1a73e8}
+.dt td.p .pdn.up:hover{background:#1a73e8;color:#fff}
+.dt td.p .pdn:disabled{opacity:.3;cursor:default}
 .dt td.hl{background:#FCE4D6}
 .dt td.part{background:#FFFF00}
 .dt td.sfw{box-shadow:inset 0 0 0 3px #F5B800}
@@ -2865,7 +2869,7 @@ function dispatchHTML(plan,editable){
         const aq=r.auto?(Number(r.auto[ti])||0):q; const ed=editable&&aq!==q;
         const cl=(r.hl?" hl":"")+(isPart?" part":"")+(sf?(sf.lv==="bad"?" sfx":" sfw"):"")+(ed?" edq":"");
         const tip=(isPart||sf||ed)?` title="${esc([ed?`수정함: 자동 ${aq}개 → ${q}개`:"",isPart?`짜투리: ${Math.floor(q/r.unit)}파렛트 + ${q%r.unit}개`:"",sf?sf.t:""].filter(Boolean).join(" · "))}"`:"";
-        h+= editable ? `<td class="q${cl}"${tip}><input class="ed qi" type="number" min="0" step="1" inputmode="numeric" data-q="${dI}.${rI}.${ti}" value="${q||""}" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 수량"></td><td class="p${cl}"${tip}>${p?`<span class="pv">${p}파렛트</span><button class="pdn" data-pdn="${dI}.${rI}.${ti}" title="1파렛트 내리기: ${esc(r.pn)} ${r.unit||1}개 빼기 (${q} → ${Math.max(0,q-(r.unit||1))}개)" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 1파렛트 내리기">−1</button>`:""}${ed?`<span class="edtag">자동 ${aq}</span>`:""}</td>`
+        h+= editable ? `<td class="q${cl}"${tip}><input class="ed qi" type="number" min="0" step="1" inputmode="numeric" data-q="${dI}.${rI}.${ti}" value="${q||""}" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 수량"></td><td class="p${cl}"${tip}>${p?`<span class="pv">${p}파렛트</span>`:""}<span class="pud"><button class="pdn" data-pdn="${dI}.${rI}.${ti}" ${q?"":"disabled"} title="1파렛트 내리기: ${esc(r.pn)} ${r.unit||1}개 빼기 (${q} → ${Math.max(0,q-(r.unit||1))}개)" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 1파렛트 내리기">▽</button><button class="pdn up" data-pup="${dI}.${rI}.${ti}" title="1파렛트 올리기: ${esc(r.pn)} ${r.unit||1}개 더하기 (${q} → ${q+(r.unit||1)}개)" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 1파렛트 올리기">△</button></span>${ed?`<span class="edtag">자동 ${aq}</span>`:""}</td>`
                      : (()=>{ const df=!!(r.diff&&r.diff[ti]); const c2=cl+(df?" cdf"+(r.split?" bd":r.move?" mv":r.dir?(r.dir[ti]>0?" up":" dn"):""):""); const o=df?Number(r.other[ti])||0:0; return `<td class="q${c2}">${q?q+"개":""}</td><td class="p${c2}">${p?p+"파렛트":""}${df?(()=>{ const tx=r.split?`${r.otherTag||""} ${Math.ceil(o/(r.unit||1))}파렛트`:r.move?((r.mvTag||[])[ti]||""):`${r.otherTag||""} ${o?o+"개":"없음"}`; return `<span class="cdtag${tx.length>8?" sm":""}">${r.split?"차수 배분 다름<br>":r.move?"납품회차 다름<br>":""}${esc(tx)}</span>`; })():""}</td>`; })(); });
       h+=`</tr>`;
     });
@@ -3618,12 +3622,12 @@ function setPath(path,val){
   o[k]=val;
 }
 function rulesChanged(){ saveRules(); S.plan=null; }
-/* 자동 배차: 품목·차수 칸의 [−1] = 1파렛트 내리기 (그 품목 1파렛트당 개수만큼 빼기) */
-document.addEventListener("click",e=>{ const el=e.target.closest&&e.target.closest("[data-pdn]"); if(!el||!S.plan) return;
+/* 자동 배차: 품목·차수 칸의 ▽ = 1파렛트 내리기, △ = 1파렛트 올리기 (그 품목 1파렛트당 개수만큼 빼기/더하기) */
+document.addEventListener("click",e=>{ const el=e.target.closest&&e.target.closest("[data-pdn],[data-pup]"); if(!el||el.disabled||!S.plan) return;
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 고칠 수 없습니다"); return; }
-  const [d,r,t]=el.dataset.pdn.split(".").map(Number); const row=S.plan.dests[d]&&S.plan.dests[d].rows[r]; if(!row) return;
-  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!q) return; row.qty[t]=Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); render();
-  toast(`${row.pn} ${S.plan.dests[d].trips[t].label}: 1파렛트(${u}개) 내림 · ${q} → ${row.qty[t]}개`); });
+  const up=el.dataset.pup!=null; const [d,r,t]=(up?el.dataset.pup:el.dataset.pdn).split(".").map(Number); const row=S.plan.dests[d]&&S.plan.dests[d].rows[r]; if(!row) return;
+  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; row.qty[t]=up?q+u:Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); render();
+  toast(`${row.pn} ${S.plan.dests[d].trips[t].label}: 1파렛트(${u}개) ${up?"올림":"내림"} · ${q} → ${row.qty[t]}개`); });
 document.addEventListener("change",e=>{
   const el=e.target;
   if(el.dataset.r){ const v = el.type==="checkbox"?el.checked : el.type==="number"? (el.value===""?"":Number(el.value)) : el.value; setPath(el.dataset.r,v);
@@ -3986,7 +3990,7 @@ async function srvLogin(g,nm,pw,m){ const first=!AUTH.hasUsers; const go=g.query
 function srvExpired(){ if(!AUTH.me) return; AUTH.me=null; SRV.token=null; try{ localStorage.removeItem("dispatch.login"); }catch(e){} renderWho(); showGate("로그인 정보가 바뀌었습니다. 다시 로그인해 주세요"); }
 
 /* 권한별 잠금: 화면 컨트롤을 끄고, 혹시 눌려도 이벤트를 막음 */
-const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
+const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
 const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
 function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
 function applyRoleLocks(){ const sel=lockSel(); document.body.dataset.role=AUTH.me?AUTH.me.role:""; if(!sel) return;
@@ -4024,7 +4028,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06o";
+const APP_VER="2026-12-06p";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
