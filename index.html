@@ -232,6 +232,10 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 .dt td.alc{font-weight:700}
 .dt td.q{font-size:12px;color:#444444;text-align:right}
 .dt td.p{font-weight:700}
+.btn.extdl{background:#D93025;border-color:#B3261E;color:#fff}
+.btn.extdl:hover:not(:disabled){background:#B3261E;border-color:#8C1D18;color:#fff}
+.dt td.p .pdn{margin-left:4px;padding:0 5px;font:700 11px/16px inherit;border:1px solid #c9302c;color:#c9302c;background:#fff;border-radius:4px;cursor:pointer;vertical-align:1px}
+.dt td.p .pdn:hover{background:#c9302c;color:#fff}
 .dt td.hl{background:#FCE4D6}
 .dt td.part{background:#FFFF00}
 .dt td.sfw{box-shadow:inset 0 0 0 3px #F5B800}
@@ -2861,7 +2865,7 @@ function dispatchHTML(plan,editable){
         const aq=r.auto?(Number(r.auto[ti])||0):q; const ed=editable&&aq!==q;
         const cl=(r.hl?" hl":"")+(isPart?" part":"")+(sf?(sf.lv==="bad"?" sfx":" sfw"):"")+(ed?" edq":"");
         const tip=(isPart||sf||ed)?` title="${esc([ed?`수정함: 자동 ${aq}개 → ${q}개`:"",isPart?`짜투리: ${Math.floor(q/r.unit)}파렛트 + ${q%r.unit}개`:"",sf?sf.t:""].filter(Boolean).join(" · "))}"`:"";
-        h+= editable ? `<td class="q${cl}"${tip}><input class="ed qi" type="number" min="0" step="1" inputmode="numeric" data-q="${dI}.${rI}.${ti}" value="${q||""}" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 수량"></td><td class="p${cl}"${tip}>${p?p+"파렛트":""}${ed?`<span class="edtag">자동 ${aq}</span>`:""}</td>`
+        h+= editable ? `<td class="q${cl}"${tip}><input class="ed qi" type="number" min="0" step="1" inputmode="numeric" data-q="${dI}.${rI}.${ti}" value="${q||""}" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 수량"></td><td class="p${cl}"${tip}>${p?`<span class="pv">${p}파렛트</span><button class="pdn" data-pdn="${dI}.${rI}.${ti}" title="1파렛트 내리기: ${esc(r.pn)} ${r.unit||1}개 빼기 (${q} → ${Math.max(0,q-(r.unit||1))}개)" aria-label="${esc(r.pn)} ${esc(d.trips[ti].label)} 1파렛트 내리기">−1</button>`:""}${ed?`<span class="edtag">자동 ${aq}</span>`:""}</td>`
                      : (()=>{ const df=!!(r.diff&&r.diff[ti]); const c2=cl+(df?" cdf"+(r.split?" bd":r.move?" mv":r.dir?(r.dir[ti]>0?" up":" dn"):""):""); const o=df?Number(r.other[ti])||0:0; return `<td class="q${c2}">${q?q+"개":""}</td><td class="p${c2}">${p?p+"파렛트":""}${df?(()=>{ const tx=r.split?`${r.otherTag||""} ${Math.ceil(o/(r.unit||1))}파렛트`:r.move?((r.mvTag||[])[ti]||""):`${r.otherTag||""} ${o?o+"개":"없음"}`; return `<span class="cdtag${tx.length>8?" sm":""}">${r.split?"차수 배분 다름<br>":r.move?"납품회차 다름<br>":""}${esc(tx)}</span>`; })():""}</td>`; })(); });
       h+=`</tr>`;
     });
@@ -3114,7 +3118,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
   const nSel=L.filter(c=>S.cardSel.has(c.card.id)&&!blocked(c)).length; const nDone=L.filter(c=>c.status==="created").length;
   return `<section class="sec" id="cardSec"><h3>납품카드 발행 <small>현대차 HMG Partner · 배차 1회 = 카드 1장 · 발행완료 ${nDone}/${L.filter(c=>c.eligible).length} · 지금 화면의 배차(${P.manualOn?"관리자 배차":"프로그램 배차, 손으로 고친 값 포함"}) 기준 · 명일 1차는 다음 날 1차로 발행</small></h3>
     <div class="toolbar" style="padding:0 0 6px">${edit?`<button class="btn primary" data-cardact="issue" ${busy||!nSel?"disabled":""}>납품카드 발행${nSel?` (${nSel}장)`:""}</button>
-      <button class="btn" data-cardact="all" ${busy?"disabled":""}>미발행 모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<button class="btn" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button></div>
+      <button class="btn" data-cardact="all" ${busy?"disabled":""}>미발행 모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<button class="btn extdl" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button></div>
     <div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th></th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="note" style="margin:4px 0 0">출발 시각 = 도착 시각 − ${[...new Set(L.map(c=>Number(destRuleOf(c.d).cardLeadMin)||150))].join("/")}분 (배차 규칙 '납품카드 출발→도착(분)'에서 납품처마다 바꿈) · 공장은 관리자 납품계획 '공장' 열 기준(규칙 '납품카드 공장'으로 바꿈)</p></section>`; }
 /* [확장 프로그램 받기] 납품카드 자동발행 크롬 확장 최신판 zip + 설치 방법 */
@@ -3614,6 +3618,12 @@ function setPath(path,val){
   o[k]=val;
 }
 function rulesChanged(){ saveRules(); S.plan=null; }
+/* 자동 배차: 품목·차수 칸의 [−1] = 1파렛트 내리기 (그 품목 1파렛트당 개수만큼 빼기) */
+document.addEventListener("click",e=>{ const el=e.target.closest&&e.target.closest("[data-pdn]"); if(!el||!S.plan) return;
+  if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 고칠 수 없습니다"); return; }
+  const [d,r,t]=el.dataset.pdn.split(".").map(Number); const row=S.plan.dests[d]&&S.plan.dests[d].rows[r]; if(!row) return;
+  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!q) return; row.qty[t]=Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); render();
+  toast(`${row.pn} ${S.plan.dests[d].trips[t].label}: 1파렛트(${u}개) 내림 · ${q} → ${row.qty[t]}개`); });
 document.addEventListener("change",e=>{
   const el=e.target;
   if(el.dataset.r){ const v = el.type==="checkbox"?el.checked : el.type==="number"? (el.value===""?"":Number(el.value)) : el.value; setPath(el.dataset.r,v);
@@ -3976,7 +3986,7 @@ async function srvLogin(g,nm,pw,m){ const first=!AUTH.hasUsers; const go=g.query
 function srvExpired(){ if(!AUTH.me) return; AUTH.me=null; SRV.token=null; try{ localStorage.removeItem("dispatch.login"); }catch(e){} renderWho(); showGate("로그인 정보가 바뀌었습니다. 다시 로그인해 주세요"); }
 
 /* 권한별 잠금: 화면 컨트롤을 끄고, 혹시 눌려도 이벤트를 막음 */
-const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
+const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
 const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
 function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
 function applyRoleLocks(){ const sel=lockSel(); document.body.dataset.role=AUTH.me?AUTH.me.role:""; if(!sel) return;
@@ -4014,7 +4024,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06n";
+const APP_VER="2026-12-06o";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
