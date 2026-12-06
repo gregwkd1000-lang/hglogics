@@ -3050,7 +3050,8 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
     <p class="note" style="margin:4px 0 0">출발 시각 = 도착 시각 − ${[...new Set(L.map(c=>Number(destRuleOf(c.d).cardLeadMin)||150))].join("/")}분 (배차 규칙 '납품카드 출발→도착(분)'에서 납품처마다 바꿈) · 공장은 관리자 납품계획 '공장' 열 기준(규칙 '납품카드 공장'으로 바꿈)</p></section>`; }
 /* [확장 프로그램 받기] 납품카드 자동발행 크롬 확장 최신판 zip + 설치 방법 */
 function verLt(a,b){ const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number); for(let i=0;i<Math.max(x.length,y.length);i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)<(y[i]||0); } return false; }
-document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-extdl]"); if(!b) return;
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-extdl]"); if(b) extDownload(); });
+async function extDownload(){
   if(typeof EXT_PKG==="undefined"){ toast("확장 프로그램 파일이 없습니다"); return; }
   const cur=await checkDeliveryExtension(); const name=`hmg-delivery-card_v${EXT_PKG.ver}.zip`;
   const st=!cur?`이 크롬에는 <b>설치되어 있지 않거나 연결되지 않았습니다</b> → 아래 "처음 설치"`:verLt(cur,EXT_PKG.ver)?`이 크롬에는 <b>v${esc(cur)}</b>가 설치되어 있습니다 → 아래 "업데이트"로 v${EXT_PKG.ver}로 바꿔 주세요`:`이 크롬에는 이미 최신판 <b>v${esc(cur)}</b>가 설치되어 있습니다 (받을 필요 없음)`;
@@ -3066,7 +3067,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     <ol style="margin:0;padding-left:20px"><li>압축을 풀어 나온 파일을 <b>지금 확장이 설치된 폴더에 모두 덮어쓰기</b></li>
       <li><b>chrome://extensions</b>에서 "납품카드 자동발행" 카드의 <b>새로고침(↻)</b> → 버전 확인</li>
       <li>이 화면과 현대차 화면을 <b>F5</b>로 새로고침 (설정은 그대로 남음)</li></ol>`,"확인",600)) ) return;
-  await saveFile(new Blob([b64ToBuf(EXT_PKG.b64)],{type:"application/zip"}),name); });
+  await saveFile(new Blob([b64ToBuf(EXT_PKG.b64)],{type:"application/zip"}),name); }
 function cardRedraw(){ const el=document.getElementById("cardSec"); if(el&&S.plan){ const h=cardHTML(S.plan); if(h) el.outerHTML=h; else el.remove(); } }
 document.addEventListener("change",e=>{ const c=e.target.closest&&e.target.closest("[data-cardsel]"); if(!c) return; S.cardSel=S.cardSel||new Set(); if(c.checked) S.cardSel.add(c.dataset.cardsel); else S.cardSel.delete(c.dataset.cardsel); cardRedraw(); });
 document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-cardact],[data-cardre]"); if(!b||!S.plan) return; const P=S.plan; if(!can("upload")){ toast("조회 권한은 발행할 수 없습니다"); return; }
@@ -3090,6 +3091,10 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     <p class="note" style="margin:0">.bat을 눌러도 검은 창이 바로 닫히면: server.ps1을 오른쪽 클릭 → "PowerShell에서 실행". 그래도 안 되면 그 화면을 보내 주세요.</p>`,"확인",560); return; }
   if(!ver&&location.hostname==="localhost"){ await dialogBox(`<h3 style="margin:0">크롬 확장 '납품카드 자동발행'이 연결되지 않았습니다</h3>
     <p style="margin:0">주소(http://localhost:8765)는 맞습니다. 크롬 오른쪽 위 퍼즐 모양 → 확장 프로그램 관리에서 <b>납품카드 자동발행 (HMG Partner)</b>이 켜져 있는지 확인하고, 이 탭을 새로고침(F5)한 뒤 다시 눌러 주세요.</p>`,"확인",520); return; }
+  // 깃허브 사이트(https://gregwkd1000-lang.github.io/hglogics/): 확장 v0.5.5부터 연결됨 → 없거나 옛 버전이면 바로 받기 안내
+  if(!ver&&/^gregwkd1000-lang\.github\.io$/.test(location.hostname)){ if(await dialogBox(`<h3 style="margin:0">크롬 확장 '납품카드 자동발행'이 연결되지 않았습니다</h3>
+    <p style="margin:0">이 웹사이트에서 납품카드를 발행하려면 이 크롬에 확장 <b>v${typeof EXT_PKG!=="undefined"?EXT_PKG.ver:"0.5.5"} 이상</b>이 설치·켜져 있어야 합니다. (v0.5.4 이하는 localhost에서만 연결됨)</p>
+    <ol style="margin:0;padding-left:20px"><li><b>chrome://extensions</b>에서 "납품카드 자동발행"의 버전과 켜짐을 확인</li><li>없거나 옛 버전이면 아래 <b>[확장 프로그램 받기]</b> → 설치·업데이트</li><li>이 탭을 <b>F5</b>로 새로고침한 뒤 다시 [납품카드 발행]</li></ol>`,"확장 프로그램 받기",560)) extDownload(); return; }
   if(!ver){ await dialogBox(`<h3 style="margin:0">크롬 확장 '납품카드 자동발행'이 필요합니다</h3><p style="margin:0">크롬에 확장 프로그램 <b>납품카드 자동발행 (HMG Partner)</b>을 설치·켜고, 이 프로그램을 <b>깃허브 웹사이트</b>(확장 v0.5.5 이상) 또는 <b>http://localhost</b> 주소로 열어 주세요. 확장을 켠 뒤에는 이 탭을 새로고침(F5)하세요.</p><p class="note" style="margin:0">지금 주소: ${esc(location.origin==="null"?location.protocol+"// (파일로 열림)":location.origin)} · 다른 주소(파일로 연 html, claude.ai, 카카오클라우드 등)는 확장 manifest.json의 matches에 그 주소를 추가해야 연결됩니다.</p>`,"확인",560); return; }
   const tot=pick.reduce((s,c)=>s+c.card.items.length,0);
   const ok=await dialogBox(`<h3 style="margin:0">납품카드 ${pick.length}장 발행</h3><p style="margin:0">확장(${esc(ver)})이 현대차 납품카드발행(VMI) 화면에 아래 내용을 입력합니다. 입력이 끝나면 현대차 화면에서 <b>[생성]</b>을 눌러 주세요. 차량번호는 확장이 11/11/1111로 넣습니다.</p>
@@ -3939,7 +3944,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06g";
+const APP_VER="2026-12-06h";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
