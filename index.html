@@ -430,7 +430,7 @@ td.askpal{background:#fff4d6;color:#8a5a00;font-weight:600}
 
 <header class="appbar">
   <div class="wrap bar1">
-    <div class="brand"><span class="logo" role="img" aria-label="HanGang 한강"></span><h1>통합 배차 프로그램</h1><span class="file" id="fileLabel"></span></div>
+    <div class="brand"><span class="logo" role="img" aria-label="HanGang 한강"></span><h1>통합 배차 프로그램</h1><span id="appVer" class="note" style="font-size:11px;margin-left:6px;opacity:.75" title="프로그램 버전 · 고친 내용이 안 보이면 Ctrl+Shift+R(강력 새로고침)"></span><span class="file" id="fileLabel"></span></div>
     <div class="spacer"></div>
     <label class="gsearch" for="gq" title="모든 탭에서 품번·품명·차량번호 검색">
       <span aria-hidden="true" style="color:var(--faint)">⌕</span>
@@ -3288,7 +3288,7 @@ function fcItems(P){ const out=[]; const anc=(P.date instanceof Date?fcaLoad()[d
       const arrIn=(a,T)=>a.pre||(a.at>1e-9?a.at<=T+1e-9:T>1e-9);
       const base=min=>{ if(min<FC_START) return {T:0,inQ:0,c:0,st:i.N,safe:0,lv:""}; const T=fcT(min); const inQ=arr.filter(a=>arrIn(a,T)).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
       const v=A0&&A0.vals?A0.vals[i.alc]:null; const use=v?Math.max(0,(Number(v.n)||0)-(Number(v.bad)||0)):null;
-      const at=v?(min=>{ if(min<A0.min) return base(min); const Tc=fcT(min); const inQ=arr.filter(a=>(pre7?a.at>=-1e-9:a.at>Tc0+1e-9)&&a.at<=Tc+1e-9).reduce((s,a)=>s+a.q,0);
+      const at=v?(min=>{ if(min<A0.min) return base(min); const Tc=fcT(min); const inQ=arr.filter(a=>pre7?arrIn(a,Tc):(a.at>Tc0+1e-9&&a.at<=Tc+1e-9)).reduce((s,a)=>s+a.q,0);
           const c=min<FC_START?0:cons(Tc)-(pre7?0:cons(Tc0)); const st=use+inQ-c; const safe=min<FC_START?0:cons(Tc+sT)-cons(Tc); return {T:Tc,inQ,c,st,safe,anc:true,lv:st<0?"bad":st<safe?"warn":""}; }):base;
       L.push({i,row,unit:i.unit||1,arr,at,base,cons,idle,v,use}); });
     if(L.length) out.push({d,ac,L,A0,Tc0}); });
@@ -4243,7 +4243,8 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-07g";
+const APP_VER="2026-12-07h";
+(function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
