@@ -233,6 +233,27 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 .dt td.q{font-size:12px;color:#444444;text-align:right}
 .dt td.p{font-weight:700}
 .hrow .who-up{font-size:12px;color:var(--text,inherit);white-space:nowrap}
+.fc-sum .pill.bad{background:#fde2e1;color:#a50e0e}
+.fc-sum .pill.warn{background:#fff1cc;color:#7a4b00}
+.fc-tb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fc-sum{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.fc-sum .pill{font-size:12px}
+table.fc{border-collapse:collapse;font-size:13px;margin:6px 0 18px;background:var(--surface)}
+table.fc th,table.fc td{border:1px solid var(--line);padding:4px 8px;white-space:nowrap}
+table.fc th{background:var(--surface-2);font-weight:600;position:sticky;top:0;z-index:1}
+table.fc td.n{text-align:right;font-family:var(--mono)}
+table.fc td.bad,table.fc .mx td.bad{background:#fde2e1;color:#a50e0e;font-weight:700}
+table.fc td.warn,table.fc .mx td.warn{background:#fff1cc;color:#7a4b00;font-weight:600}
+table.fc td.arr{box-shadow:inset 0 -3px 0 #1a73e8}
+table.fc th.cur,table.fc td.cur{outline:2px solid #1a73e8;outline-offset:-2px}
+table.fc.mx td{padding:3px 5px;font-size:12px;text-align:right;font-family:var(--mono)}
+table.fc.mx th{font-size:11px;padding:3px 4px}
+table.fc .stk{position:sticky;left:0;background:var(--surface);z-index:2}
+table.fc th.stk{z-index:3;background:var(--surface-2)}
+.fc-wrap{overflow:auto;max-width:100%}
+#main h4.fc-h{margin:18px 0 4px;font-size:15px}
+#main h4.fc-h small{font-weight:400;margin-left:6px}
+table.fc{margin-top:0}
 .btn.mtg-man{background:#1E8E3E;border-color:#137333;color:#fff}
 .btn.mtg-man:hover:not(:disabled){background:#137333;border-color:#0D652D;color:#fff}
 .btn.mtg-prog{background:#1A73E8;border-color:#1557B0;color:#fff}
@@ -1287,7 +1308,7 @@ function renderTabs(){
   if(!S.book&&!S.diff){ t.innerHTML=""; return; }
   if(!S.book){ t.innerHTML=`<button class="tab" role="tab" data-v="diff" aria-selected="${S.view==="diff"}">재고 오차<span class="n">${S.diff.rows.length}</span></button><button class="tab" role="tab" data-v="hist" aria-selected="${S.view==="hist"}">업로드 이력</button>`; return; }
   const vis=S.book.sheets.filter(s=>!s.hidden), hid=S.book.sheets.filter(s=>s.hidden);
-  let h=`<button class="tab" role="tab" data-v="plan" aria-selected="${S.view==="plan"}">자동 배차</button><button class="tab" role="tab" data-v="rules" aria-selected="${S.view==="rules"}">배차 규칙</button><button class="tab" role="tab" data-v="dash" aria-selected="${S.view==="dash"}">대시보드</button><button class="tab" role="tab" data-v="diff" aria-selected="${S.view==="diff"}">재고 오차${S.diff?`<span class="n">${S.diff.rows.length}</span>`:""}</button><span class="tabsep" aria-hidden="true"></span>`;
+  let h=`<button class="tab" role="tab" data-v="fcst" aria-selected="${S.view==="fcst"}" title="고객사별 시각(30분 단위) 예상 재고">예상재고</button><button class="tab" role="tab" data-v="plan" aria-selected="${S.view==="plan"}">자동 배차</button><button class="tab" role="tab" data-v="rules" aria-selected="${S.view==="rules"}">배차 규칙</button><button class="tab" role="tab" data-v="dash" aria-selected="${S.view==="dash"}">대시보드</button><button class="tab" role="tab" data-v="diff" aria-selected="${S.view==="diff"}">재고 오차${S.diff?`<span class="n">${S.diff.rows.length}</span>`:""}</button><span class="tabsep" aria-hidden="true"></span>`;
   h+=vis.map(s=>`<button class="tab" role="tab" data-v="s:${esc(s.name)}" aria-selected="${S.view==="s:"+s.name}">${esc(s.name)}<span class="n">${bodyCount(s)}</span></button>`).join("");
   if(hid.length){
     h+=`<span class="tabsep" aria-hidden="true"></span>`;
@@ -1322,6 +1343,7 @@ function renderInner(){
   if(S.view==="search" && gq) return renderSearch(m,gq);
   if(S.view==="hist") return renderHist(m);
   if(S.view==="plan") return renderPlan(m);
+  if(S.view==="fcst") return renderFcst(m);
   if(S.view==="rules") return renderRules(m);
   if(S.view.startsWith("s:")){ const sh=S.book.byName[S.view.slice(2)]; if(sh) return renderSheet(m,sh); S.view="dash"; }
   renderDash(m);
@@ -3201,6 +3223,81 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     toast(`납품카드 처리 끝: 발행완료 ${fin.created} · 입력완료(현대차에서 [생성] 대기) ${fin.filled}${fin.error?` · 오류 ${fin.error}`:""}${fin.cancelled?` · 취소 ${fin.cancelled}`:""}`,8000); }
   catch(err){ pick.forEach(c=>{ const o=cardLoad(P.date)[c.card.id]; if(o&&o.status==="sending") cardPut(P.date,c.card.id,{status:"none"}); }); toast(err.message||"발행 요청이 거절됐습니다",6000); }
   finally{ S.cardBusy=false; cardRedraw(); } });
+/* =====================================================================
+   [예상재고] 고객사·품번별 시각(30분 단위) 예상 재고 (12/7)
+   예상 재고(시각) = 7시 고객사 재고 + 그 시각까지 도착한 차수 수량 − 그 시각까지 소모(PBS + 생산계획 1T~)
+   배차표(자동 배차 탭의 지금 표: 직접 고친 수량·▽△·관리자 배차 보기 포함)와 같은 계산(안전재고 ⚠ 표시와 동일)
+   시각 ↔ T: 1T = 07:00 시작 2시간, 오늘 10T = 다음날 03:00까지 · 03:00~07:00 생산 없음 · 다음날 07:00 = 내일 1T
+   ===================================================================== */
+const FC_START=7*60, FC_END=(24+12)*60;   // 07:00 ~ 다음날 12:00 (분)
+function fcT(min){ const h=min/60; if(h<=27) return Math.max(0,(h-SAFE_T0)/SAFE_SLOT); if(h<31) return 10; return 10+(h-31)/SAFE_SLOT; }
+function fcLabel(min){ const d=min>=24*60; const h=Math.floor((min%(24*60))/60), mm=min%60; return `${d?"내일 ":""}${String(h).padStart(2,"0")}:${String(mm).padStart(2,"0")}`; }
+function fcSteps(){ const o=[]; for(let t=FC_START;t<=FC_END;t+=30) o.push(t); return o; }
+function fcEnsurePlan(){ const M=getModels(); if(!M||!M.cust) return {err:"고객사 재고 탭을 찾지 못했습니다."}; const dates=planDates(M); if(!dates.length) return {err:"배차 규칙의 납품처와 맞는 7시 재고가 없습니다."};
+  const now=new Date(), tk=dayKey(now); const todayX=dates.find(x=>{ const d=M.cust.dates[x.i]; return d instanceof Date&&dayKey(d)===tk; });
+  if(S.planDi==null&&!S.planToday){ if(todayX) S.planDi=todayX.i; else S.planToday=true; }
+  if(S.planDi!=null&&!dates.some(x=>x.i===S.planDi)){ S.planDi=null; S.planToday=!todayX; if(todayX) S.planDi=todayX.i; }
+  const wd=d=>"일월화수목금토"[d.getDay()];
+  const sel=`<label class="tg" for="pdate" style="color:var(--fg);font-weight:600">기준일</label><select id="pdate" class="btn">${todayX?"":`<option value="today" ${S.planToday?"selected":""}>${fmtDate(now)} (${wd(now)}) 오늘 · 자료 없음</option>`}${[...dates].sort((a,b)=>(b.d instanceof Date?+b.d:0)-(a.d instanceof Date?+a.d:0)).map(x=>`<option value="${x.i}" ${!S.planToday&&S.planDi===x.i?"selected":""}>${x.d instanceof Date?`${fmtDate(x.d)} (${wd(x.d)})`:esc(String(x.d))}</option>`).join("")}</select>`;
+  if(S.planToday) return {sel,err:`오늘(${fmtMD(now)}) 7시 재고·생산계획(ALC) 파일이 없습니다. 엑셀을 올리거나 기준일을 골라 주세요.`};
+  if(!S.plan||S.plan.di!==S.planDi) S.plan=loadPlan(S.planDi);
+  return {sel,P:S.plan}; }
+/* 품목 하나의 시각별 재고 계산기 */
+function fcItems(P){ const out=[];
+  (P.alcCalc||[]).forEach(ac=>{ const d=P.dests.find(x=>x.key===ac.d.key); if(!d) return; const rule=destRuleOf(d);
+    const sT=rule.safetyT==null||rule.safetyT===""?0.5:Number(rule.safetyT);
+    const trips=d.trips; const L=[];
+    ac.items.forEach(i=>{ if(i.N==null||i.stop) return; const row=d.rows.find(r=>(r.alc||r.pn)===(i.alc||i.pn));
+      const qty=ti=>row?Number(row.qty[ti])||0:0;
+      if(i.a.pbs+i.a.Dt+i.a.D1t<=0&&!trips.some((t,ti)=>qty(ti)>0)) return;
+      const slots=[...(i.a.D||[]).map(v=>v||0),...(i.a.D1||[]).map(v=>v||0)]; while(slots.length<20) slots.push(0);
+      const cons=x=>{ x=Math.max(0,Math.min(20,x)); const f=Math.floor(x); let c=i.a.pbs||0; for(let k=0;k<f;k++) c+=slots[k]; if(f<20) c+=(x-f)*slots[f]; return c; };
+      const arr=trips.map((t,ti)=>{ const q=qty(ti); if(!q) return null; const at=timeToT(t.time,!!t.next); return {ti,q,at:at==null?(t.next?10:0):at,label:t.label,time:t.time,next:!!t.next}; }).filter(Boolean);
+      const at=min=>{ const T=fcT(min); const inQ=arr.filter(a=>a.at<=T+1e-9).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
+      L.push({i,row,unit:i.unit||1,arr,at,cons}); });
+    if(L.length) out.push({d,ac,L}); });
+  return out; }
+function renderFcst(m){
+  const E=fcEnsurePlan(); const steps=fcSteps();
+  if(S.fcMin==null){ const n=new Date(); const t=Math.floor((n.getHours()*60+n.getMinutes())/30)*30; S.fcMin=E.P&&E.P.date instanceof Date&&dayKey(E.P.date)===dayKey(n)&&t>=FC_START?Math.min(t,FC_END):12*60; }
+  const tSel=`<label class="tg" for="fcmin" style="color:var(--fg);font-weight:600">시각</label><button class="btn sm" data-fcstep="-1" title="30분 전">◀</button><select id="fcmin" class="btn">${steps.map(t=>`<option value="${t}" ${t===S.fcMin?"selected":""}>${fcLabel(t)}</option>`).join("")}</select><button class="btn sm" data-fcstep="1" title="30분 뒤">▶</button><button class="btn sm ghost" data-fcnow title="지금 시각(30분 단위)">지금</button>`;
+  if(E.err){ m.innerHTML=`<div class="wrap dash"><div class="fc-tb">${E.sel||""}</div><p class="note" style="margin-top:14px">${esc(E.err)}</p></div>`; return; }
+  const P=E.P, G=fcItems(P), cur=S.fcMin;
+  const nm=d=>esc(String(d.short||d.key||d.name).replace(/\n/g," "));
+  let nBad=0,nWarn=0; const firstOut=[];
+  G.forEach(g=>g.L.forEach(x=>{ const r=x.at(cur); if(r.lv==="bad") nBad++; else if(r.lv==="warn") nWarn++;
+    const z=steps.find(t=>x.at(t).st<0); if(z!=null) firstOut.push({g,x,t:z}); }));
+  firstOut.sort((a,b)=>a.t-b.t);
+  const basis=P.manualOn?"관리자 배차 기준":P.edited?"프로그램 배차(수정됨) 기준":"프로그램 배차 기준";
+  let h=`<div class="wrap dash"><div class="fc-tb">${E.sel}<span class="tabsep" aria-hidden="true"></span>${tSel}<span class="pill" title="자동 배차 탭에 지금 보이는 배차표로 계산">${basis}</span>
+    <label class="tg" for="fcmx"><input id="fcmx" type="checkbox" ${S.fcMx?"checked":""}> 30분 단위 표 전체 보기</label></div>
+    <div class="fc-sum"><span class="pill ${nBad?"bad":"good"}">${fcLabel(cur)} 결품 ${nBad}품목</span><span class="pill ${nWarn?"warn":""}">안전재고 미달 ${nWarn}품목</span>
+    ${firstOut.length?`<span class="note" style="margin:0">가장 먼저 바닥나는 품목: ${firstOut.slice(0,4).map(o=>`<b>${nm(o.g.d)} ${esc(o.x.i.alc||"")} ${esc(o.x.i.pn)}</b> ${fcLabel(o.t)}`).join(" · ")}${firstOut.length>4?` 외 ${firstOut.length-4}개`:""}</span>`:`<span class="note" style="margin:0">내일 12:00까지 바닥나는 품목 없음</span>`}</div>
+    <p class="note" style="margin:0 0 6px">예상 재고 = 7시 고객사 재고 + 그 시각까지 도착한 차수 수량 − 그 시각까지 소모(PBS + 생산계획). 차는 배차표 시각에 도착, 생산은 T(약 2시간) 안에서 고르게 소모한다고 봅니다. 빨강 = 결품, 노랑 = 안전재고 미달(규칙의 안전 T 안에 쓸 양보다 적음).</p>`;
+  if(!G.length) h+=`<p class="note">이 날짜에 생산계획(ALC)이 있는 납품처가 없습니다.</p>`;
+  G.forEach(g=>{
+    if(!S.fcMx){
+      h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">${fcLabel(cur)} 기준</small></h4><div class="fc-wrap"><table class="fc"><thead><tr><th>품번</th><th>ALC</th><th>7시 재고</th><th>소모 (~${fcLabel(cur)})</th><th>도착 (~${fcLabel(cur)})</th><th>예상 재고</th><th>파렛트</th><th>다음 도착</th><th>바닥나는 시각</th></tr></thead><tbody>`;
+      g.L.forEach(x=>{ const r=x.at(cur); const nx=x.arr.filter(a=>a.at>r.T+1e-9).sort((a,b)=>a.at-b.at)[0]; const z=steps.find(t=>t>=cur&&x.at(t).st<0);
+        h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td><td class="n" title="${esc(x.i.nSrc||"")}">${fmtN(x.i.N)}</td><td class="n">${fmtN(Math.round(r.c))}</td><td class="n">${fmtN(r.inQ)}</td>
+          <td class="n ${r.lv}">${fmtN(Math.floor(r.st))}</td><td class="n">${(r.st/x.unit).toFixed(1)}</td>
+          <td>${nx?`${esc(nx.label)} ${esc(nx.next?"내일 ":"")}${esc(nx.time||"")} · ${fmtN(nx.q)}개`:`<span class="note">-</span>`}</td><td class="${z!=null?"bad":""}">${z!=null?fcLabel(z):`<span class="note">없음</span>`}</td></tr>`; });
+      h+=`</tbody></table></div>`;
+    } else {
+      h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">30분 단위 예상 재고(개) · 파란 밑줄 = 차 도착</small></h4><div class="fc-wrap"><table class="fc mx"><thead><tr><th class="stk">품번 · ALC</th>${steps.map(t=>`<th class="${t===cur?"cur":""}" data-fcpick="${t}" style="cursor:pointer" title="이 시각 고르기">${fcLabel(t).replace("내일 ","내일<br>")}</th>`).join("")}</tr></thead><tbody>`;
+      g.L.forEach(x=>{ h+=`<tr><th class="stk" style="text-align:left;font-weight:500">${esc(x.i.pn)} <b>${esc(x.i.alc||"")}</b></th>`;
+        let prevIn=x.at(steps[0]-30).inQ;
+        steps.forEach(t=>{ const r=x.at(t); const arrv=r.inQ>prevIn; prevIn=r.inQ; h+=`<td class="${r.lv}${arrv?" arr":""}${t===cur?" cur":""}" title="${fcLabel(t)} · 소모 ${Math.round(r.c)} · 도착 ${r.inQ}${arrv?" (차 도착)":""}">${Math.floor(r.st)}</td>`; });
+        h+=`</tr>`; });
+      h+=`</tbody></table></div>`; } });
+  m.innerHTML=h+`</div>`;
+  const cm=m.querySelector(".mx th.cur"); if(cm){ const w=cm.closest(".fc-wrap"); if(w) w.scrollLeft=Math.max(0,cm.offsetLeft-260); }
+}
+document.addEventListener("change",e=>{ const el=e.target; if(el.id==="fcmin"){ S.fcMin=Number(el.value); render(); } else if(el.id==="fcmx"){ S.fcMx=el.checked; render(); } });
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-fcstep],[data-fcnow],[data-fcpick]"); if(!b) return;
+  if(b.dataset.fcpick){ S.fcMin=Number(b.dataset.fcpick); render(); return; }
+  if(b.dataset.fcnow!=null){ const n=new Date(); S.fcMin=Math.min(FC_END,Math.max(FC_START,Math.floor((n.getHours()*60+n.getMinutes())/30)*30)); render(); return; }
+  S.fcMin=Math.min(FC_END,Math.max(FC_START,(S.fcMin||FC_START)+30*Number(b.dataset.fcstep))); render(); });
 function renderPlan(m){
   const M=getModels();
   if(!M||!M.cust){ m.innerHTML=`<div class="wrap dash"><p class="note">고객사 재고 탭을 찾지 못해 자동 배차를 만들 수 없습니다.</p></div>`; return; }
@@ -4044,7 +4141,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-06s";
+const APP_VER="2026-12-07a";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
