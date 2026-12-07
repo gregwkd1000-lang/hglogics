@@ -3249,7 +3249,9 @@ function fcItems(P){ const out=[];
     const trips=d.trips; const L=[];
     ac.items.forEach(i=>{ const row=d.rows.find(r=>(r.alc||r.pn)===(i.alc||i.pn));
       const qty=ti=>row?Number(row.qty[ti])||0:0;
-      const idle=i.a.pbs+i.a.Dt+i.a.D1t<=0;   // 오늘·내일 생산 없음 (재고 그대로) — 숨기지 않고 표시
+      const idle=i.a.pbs+i.a.Dt+i.a.D1t<=0;   // 오늘·내일 생산 없음 (재고 그대로)
+      // 표시 대상: 그날 생산계획(ALC) 파일에 있는 품번 + 고객사 재고가 있는 품번 + 배차된 품번 (12/7: 강호 Y01~Y07·Y09·Y12·Y13, 진우 K03)
+      const inA=!!(ac.A&&ac.A.rows&&ac.A.rows[i.alc]); if(!inA&&!((i.N||0)>0)&&!trips.some((t,ti)=>qty(ti)>0)) return;
       if(i.N==null){ L.push({i,row,unit:i.unit||1,arr:[],noN:true,idle,at:()=>({T:0,inQ:0,c:0,st:NaN,safe:0,lv:""}),cons:()=>0}); return; }
       const slots=[...(i.a.D||[]).map(v=>v||0),...(i.a.D1||[]).map(v=>v||0)]; while(slots.length<20) slots.push(0);
       const cons=x=>{ x=Math.max(0,Math.min(20,x)); const f=Math.floor(x); let c=i.a.pbs||0; for(let k=0;k<f;k++) c+=slots[k]; if(f<20) c+=(x-f)*slots[f]; return c; };
@@ -4144,7 +4146,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-07b";
+const APP_VER="2026-12-07c";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
