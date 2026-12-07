@@ -3280,9 +3280,13 @@ function fcItems(P){ const out=[]; const anc=(P.date instanceof Date?fcaLoad()[d
       if(i.N==null&&!(A0&&A0.vals&&A0.vals[i.alc])) return;   // 고객사 7시 재고 없는 품번은 예상재고에서 숨김 (12/7)
       if(i.N==null) i={...i,N:0};
       const slots=[...(i.a.D||[]).map(v=>v||0),...(i.a.D1||[]).map(v=>v||0)]; while(slots.length<20) slots.push(0);
-      const cons=x=>{ x=Math.max(0,Math.min(20,x)); const f=Math.floor(x); let c=i.a.pbs||0; for(let k=0;k<f;k++) c+=slots[k]; if(f<20) c+=(x-f)*slots[f]; return c; };
-      const arr=trips.map((t,ti)=>{ const q=qty(ti); if(!q) return null; const at=timeToT(t.time,!!t.next); return {ti,q,at:at==null?(t.next?10:0):at,label:t.label,time:t.time,next:!!t.next}; }).filter(Boolean);
-      const base=min=>{ if(min<FC_START) return {T:0,inQ:0,c:0,st:i.N,safe:0,lv:""}; const T=fcT(min); const inQ=arr.filter(a=>a.at<=T+1e-9).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
+      // PBS는 7시 정각에 한꺼번에 빠지지 않고 첫 T(7~9시) 동안 T1과 함께 고르게 소모 → 7시 값 = 7시 재고, 9시 이후 값은 전과 같음 (12/7 3공장 7시 조회 DNF 71인데 71−PBS 25로 보였던 것)
+      const cons=x=>{ x=Math.max(0,Math.min(20,x)); const pb=i.a.pbs||0; if(x<1) return x*(pb+slots[0]); const f=Math.floor(x); let c=pb; for(let k=0;k<f;k++) c+=slots[k]; if(f<20) c+=(x-f)*slots[f]; return c; };
+      const arr=trips.map((t,ti)=>{ const q=qty(ti); if(!q) return null; const at=timeToT(t.time,!!t.next); const hm=String(t.time||"").match(/(\d{1,2})\s*(?:시|:)/); const pre=!t.next&&!!hm&&+hm[1]<SAFE_T0;
+        return {ti,q,at:at==null?(t.next?10:0):at,pre,label:t.label,time:t.time,next:!!t.next}; }).filter(Boolean);
+      // 도착 반영: 7시 전 도착(에프유 06시)은 7시부터, 7시 정각 도착(3공장 1차 07시)은 7시 직후(7:30 칸)부터 — 7시 재고는 7시 차가 오기 전 숫자 (3공장 12/7 05:41 실사 = 파일 7시 재고)
+      const arrIn=(a,T)=>a.pre||(a.at>1e-9?a.at<=T+1e-9:T>1e-9);
+      const base=min=>{ if(min<FC_START) return {T:0,inQ:0,c:0,st:i.N,safe:0,lv:""}; const T=fcT(min); const inQ=arr.filter(a=>arrIn(a,T)).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
       const v=A0&&A0.vals?A0.vals[i.alc]:null; const use=v?Math.max(0,(Number(v.n)||0)-(Number(v.bad)||0)):null;
       const at=v?(min=>{ if(min<A0.min) return base(min); const Tc=fcT(min); const inQ=arr.filter(a=>(pre7?a.at>=-1e-9:a.at>Tc0+1e-9)&&a.at<=Tc+1e-9).reduce((s,a)=>s+a.q,0);
           const c=min<FC_START?0:cons(Tc)-(pre7?0:cons(Tc0)); const st=use+inQ-c; const safe=min<FC_START?0:cons(Tc+sT)-cons(Tc); return {T:Tc,inQ,c,st,safe,anc:true,lv:st<0?"bad":st<safe?"warn":""}; }):base;
@@ -3299,7 +3303,7 @@ function fcAncHTML(g){ const A0=g.A0; if(!A0) return ""; const clkMin=A0.min;
   return `<details class="fca" ${S.fcOpen&&S.fcOpen[g.d.key]===false?"":"open"} data-fcopen="${esc(g.d.key)}"><summary><b>상주원 실사 ${clkMin<FC_START?"":""}${fcLabel(clkMin)}</b>${A0.by?` · ${esc(A0.by)} 입력`:""} · ${seqTxt} · 이 시각부터 실사(불량 뺀 수량)에서 이어서 계산 <button class="btn sm ghost danger" data-fcadel="${esc(g.d.key)}" title="이 납품처 실사 반영 지우기">실사 지우기</button></summary>
     <table class="fc"><thead><tr><th>ALC</th><th>7시 재고<br><small>납품계획 파일</small></th><th>도착<br><small>~${fcLabel(clkMin)}</small></th><th>소모<br><small>PBS+계획 ~${fcLabel(clkMin)}</small></th><th class="fcv">프로그램 예상<br><small>${fcLabel(clkMin)}</small></th><th>실사</th><th>불량</th><th>사용 가능</th><th>차이<br><small>실사−예상</small></th></tr></thead><tbody>${rows||`<tr><td colspan="9" class="note">맞는 품번 없음</td></tr>`}</tbody></table>
     ${miss.length?`<div class="why">이 날 예상재고 품번에 없어 반영 안 함: ${esc(miss.join(", "))}</div>`:""}
-    <div class="why">${clkMin<FC_START?"7시 전 실사라 그날 소모 전 → 차이 = 실사 − 7시 재고(납품계획 파일의 HMC 재고). ":"프로그램 예상 = 7시 재고 + 도착 − 소모(PBS는 7시에 바로, 생산계획은 T(2시간)마다 고르게). "}차이가 크면: 7시 재고 숫자, 차 도착 시각·수량, 불량, 라인 진행(계획보다 빠름/늦음) 중 하나입니다.</div></details>`; }
+    <div class="why">${clkMin<FC_START?"7시 전 실사라 그날 소모 전 → 차이 = 실사 − 7시 재고(납품계획 파일의 HMC 재고). ":"프로그램 예상 = 7시 재고 + 도착 − 소모(PBS는 7~9시 첫 T 동안 T1과 함께, 생산계획은 T(2시간)마다 고르게. 7시 정각 도착 차는 7시 직후부터). "}차이가 크면: 7시 재고 숫자, 차 도착 시각·수량, 불량, 라인 진행(계획보다 빠름/늦음) 중 하나입니다.</div></details>`; }
 /* 카톡 재고 보고 읽기 */
 function fcParse(text){ const code2d={}, pn2={}; RULES.dests.forEach(d=>(d.parts||[]).forEach(p=>{ if(p.alc) code2d[String(p.alc).toUpperCase()]={d:d.key,alc:p.alc}; if(p.pn) pn2[String(p.pn).toUpperCase()]={d:d.key,alc:p.alc}; }));
   const raw=String(text||"").replace(/\r/g,"").split("\n"); const lines=[]; raw.forEach(l=>{ if(/^\s*\(/.test(l)&&lines.length&&!/[:：]/.test(lines[lines.length-1])) lines[lines.length-1]+=l; else lines.push(l); });
@@ -3370,7 +3374,7 @@ function renderFcst(m){
       const ancOn=g.A0&&cur>=g.A0.min;
       h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">${fcLabel(cur)} 기준${ancOn?` · 상주원 실사 ${fcLabel(g.A0.min)}부터 이어서 계산`:""}</small></h4>${fcAncHTML(g)}<div class="fc-wrap"><table class="fc"><thead><tr><th>품번</th><th>ALC</th><th>${ancOn?`기준 재고<br><small>실사 ${fcLabel(g.A0.min)} · 없으면 7시</small>`:"7시 재고"}</th><th>소모 (${ancOn?"기준~":"~"}${fcLabel(cur)})</th><th>도착 (${ancOn?"기준~":"~"}${fcLabel(cur)})</th><th class="fcv">예상 재고</th><th>파렛트</th><th>다음 도착</th><th>바닥나는 시각</th></tr></thead><tbody>`;
       g.L.forEach(x=>{ if(x.noN){ h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td><td colspan="7" class="note" style="color:var(--muted)">고객사 7시 재고 없음 → 계산 안 함 (재고 파일 고객사 재고 탭에 이 품번 줄이 없음)</td></tr>`; return; }
-        const r=x.at(cur); const nx=x.arr.filter(a=>a.at>r.T+1e-9).sort((a,b)=>a.at-b.at)[0]; const z=steps.find(t=>t>=cur&&x.at(t).st<0);
+        const r=x.at(cur); const nx=x.arr.filter(a=>!a.pre&&(a.at>r.T+1e-9||(a.at<=1e-9&&r.T<=1e-9))).sort((a,b)=>a.at-b.at)[0]; const z=steps.find(t=>t>=cur&&x.at(t).st<0);
         h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td>${r.anc?`<td class="n anc" title="상주원 실사 ${fcLabel(g.A0.min)}: ${x.v.blank?"빈칸(0으로 봄)":fmtN(x.v.n)+"개"}${x.v.bad?` 중 불량 ${x.v.bad}개 제외`:""}">${fmtN(x.use)}${x.v.bad?`<small> (불량 ${x.v.bad} 뺌)</small>`:""}</td>`:`<td class="n" title="${esc(x.i.nSrc||"")}">${fmtN(x.i.N)}</td>`}<td class="n">${fmtN(Math.round(r.c))}</td><td class="n">${fmtN(r.inQ)}</td>
           <td class="n fcv ${r.lv}">${fmtN(Math.floor(r.st))}</td><td class="n">${(r.st/x.unit).toFixed(1)}</td>
           <td>${nx?`${esc(nx.label)} ${esc(nx.next?"내일 ":"")}${esc(nx.time||"")} · ${fmtN(nx.q)}개`:`<span class="note">-</span>`}</td><td class="${z!=null?"bad":""}">${z!=null?fcLabel(z):`<span class="note">없음${x.idle?" · 오늘·내일 생산 없음":""}${x.i.stop?" · 단종(출고 보류)":""}</span>`}</td></tr>`; });
@@ -4239,7 +4243,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-07f";
+const APP_VER="2026-12-07g";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
