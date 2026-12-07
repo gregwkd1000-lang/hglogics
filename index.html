@@ -242,14 +242,25 @@ table.fc{border-collapse:collapse;font-size:13px;margin:6px 0 18px;background:va
 table.fc th,table.fc td{border:1px solid var(--line);padding:4px 8px;white-space:nowrap}
 table.fc th{background:var(--surface-2);font-weight:600;position:sticky;top:0;z-index:1}
 table.fc td.n{text-align:right;font-family:var(--mono)}
+table.fc td.anc{background:#e6f4ea;color:#0d652d;font-weight:700}
+table.fc td.anc small{font-weight:400;color:#5f6368}
+table.fc.mx td.ancc{box-shadow:inset 3px 0 0 #1e8e3e}
+.fca{border:1px solid #b7dfc3;background:color-mix(in srgb,#1e8e3e 7%,var(--surface));border-radius:8px;padding:8px 10px;margin:4px 0 8px;font-size:13px}
+.fca table.fc{margin:6px 0 2px}
+.fca .why{color:var(--muted);font-size:12px;margin-top:4px}
+.fcp textarea{width:100%;min-height:200px;font:13px/1.45 var(--mono);box-sizing:border-box}
+.fcp .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.fcp table{font-size:12px}
 table.fc td.fcv{background:#fff8d6;color:#1a1a1a;font-weight:700}
 table.fc th.fcv{background:#fff3b8;color:#1a1a1a}
 table.fc td.bad,table.fc .mx td.bad{background:#fde2e1;color:#a50e0e;font-weight:700}
 table.fc td.warn,table.fc .mx td.warn{background:#ffd8a8;color:#7a3e00;font-weight:600}
 table.fc td.arr{box-shadow:inset 0 -3px 0 #1a73e8}
 table.fc th.cur,table.fc td.cur{outline:2px solid #1a73e8;outline-offset:-2px}
-table.fc.mx td{padding:3px 5px;font-size:12px;text-align:right;font-family:var(--mono)}
-table.fc.mx th{font-size:11px;padding:3px 4px}
+table.fc.mx{table-layout:fixed;width:max-content}
+table.fc.mx td{padding:3px 5px;font-size:12px;text-align:right;font-family:var(--mono);width:44px;min-width:44px;max-width:44px;box-sizing:border-box;overflow:hidden}
+table.fc.mx th{font-size:11px;padding:3px 4px;width:44px;min-width:44px;max-width:44px;box-sizing:border-box}
+table.fc.mx th.stk{width:210px;min-width:210px;max-width:210px;overflow:hidden;text-overflow:ellipsis}
 table.fc .stk{position:sticky;left:0;background:var(--surface);z-index:2}
 table.fc th.stk{z-index:3;background:var(--surface-2)}
 .fc-wrap{overflow:auto;max-width:100%}
@@ -549,11 +560,11 @@ async function ensureBuf(list,what){ const miss=list.filter(u=>u&&!u.buf); if(!m
   await Promise.all(Array.from({length:Math.min(6,miss.length)},worker));
   document.getElementById("toastHost").innerHTML=""; if(bad){ toast(`${bad}개 파일을 받지 못했습니다. 인터넷 확인 후 다시 눌러 주세요`,5000); return false; } return true; }
 /* 서버의 규칙·배차 수정본·고친 이유를 이 브라우저 사본으로 받음. 규칙이 바뀌었으면 true */
-async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits."]}); if(!j.ok) throw new Error(j.error);
+async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor"]}); if(!j.ok) throw new Error(j.error);
   const st=j.states||{}; let rulesChanged=false, edits=false;
   Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]).forEach(k=>localStorage.removeItem(k));
   Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return;
-    if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } });
+    if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor") LS.set(k,v); });
   return {rulesChanged,states:st,edits}; }
 
 /* ---------- 상태 ---------- */
@@ -3245,23 +3256,92 @@ function fcEnsurePlan(){ const M=getModels(); if(!M||!M.cust) return {err:"고�
   if(!S.plan||S.plan.di!==S.planDi) S.plan=loadPlan(S.planDi);
   return {sel,P:S.plan}; }
 /* 품목 하나의 시각별 재고 계산기 */
-function fcItems(P){ const out=[];
+/* ---- 상주원 실사 반영 (12/7) ----
+   카톡 재고 보고(ALC : 수량, 불량)n포함, 시컨스 : n번)를 붙여 넣으면 그 시각부터는 실사(불량 뺀 수량)에서 이어서 계산.
+   시컨스는 HMC 누적 순번(3공장 "766~853번까지")이라 그날 생산 대수로 바꿀 수 없음 → 기록·표시만 하고 계산은 시각 기준.
+   7시 전 실사(3공장 05:41)는 아직 그날 소모 전 → 7시 재고와 비교, 7시부터 PBS 포함 소모. */
+const FCA_KEY="dispatch.fcAnchor";
+function fcaLoad(){ try{ return JSON.parse(LS.get(FCA_KEY)||"{}"); }catch(e){ return {}; } }
+function fcaSave(o){ const keep={}; const lim=dayKey(new Date(Date.now()-60*864e5)); Object.keys(o).forEach(k=>{ if(+k>=lim) keep[k]=o[k]; }); shareSet(FCA_KEY,JSON.stringify(keep)); }
+function fcItems(P){ const out=[]; const anc=(P.date instanceof Date?fcaLoad()[dayKey(P.date)]:null)||{};
   (P.alcCalc||[]).forEach(ac=>{ const d=P.dests.find(x=>x.key===ac.d.key); if(!d) return; const rule=destRuleOf(d);
     const sT=rule.safetyT==null||rule.safetyT===""?0.5:Number(rule.safetyT);
     const trips=d.trips; const L=[];
+    const A0=anc[d.key]||null; const Tc0=A0?fcT(A0.min):null; const pre7=A0&&A0.min<FC_START;   // 7시 전 실사: 그날 소모 전
     ac.items.forEach(i=>{ const row=d.rows.find(r=>(r.alc||r.pn)===(i.alc||i.pn));
       const qty=ti=>row?Number(row.qty[ti])||0:0;
       const idle=i.a.pbs+i.a.Dt+i.a.D1t<=0;   // 오늘·내일 생산 없음 (재고 그대로)
       // 표시 대상: 그날 생산계획(ALC) 파일에 있는 품번 + 고객사 재고가 있는 품번 + 배차된 품번 (12/7: 강호 Y01~Y07·Y09·Y12·Y13, 진우 K03)
       const inA=!!(ac.A&&ac.A.rows&&ac.A.rows[i.alc]); if(!inA&&!((i.N||0)>0)&&!trips.some((t,ti)=>qty(ti)>0)) return;
-      if(i.N==null){ L.push({i,row,unit:i.unit||1,arr:[],noN:true,idle,at:()=>({T:0,inQ:0,c:0,st:NaN,safe:0,lv:""}),cons:()=>0}); return; }
+      if(i.N==null&&!(A0&&A0.vals&&A0.vals[i.alc])) return;   // 고객사 7시 재고 없는 품번은 예상재고에서 숨김 (12/7)
+      if(i.N==null) i={...i,N:0};
       const slots=[...(i.a.D||[]).map(v=>v||0),...(i.a.D1||[]).map(v=>v||0)]; while(slots.length<20) slots.push(0);
       const cons=x=>{ x=Math.max(0,Math.min(20,x)); const f=Math.floor(x); let c=i.a.pbs||0; for(let k=0;k<f;k++) c+=slots[k]; if(f<20) c+=(x-f)*slots[f]; return c; };
       const arr=trips.map((t,ti)=>{ const q=qty(ti); if(!q) return null; const at=timeToT(t.time,!!t.next); return {ti,q,at:at==null?(t.next?10:0):at,label:t.label,time:t.time,next:!!t.next}; }).filter(Boolean);
-      const at=min=>{ const T=fcT(min); const inQ=arr.filter(a=>a.at<=T+1e-9).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
-      L.push({i,row,unit:i.unit||1,arr,at,cons,idle}); });
-    if(L.length) out.push({d,ac,L}); });
+      const base=min=>{ if(min<FC_START) return {T:0,inQ:0,c:0,st:i.N,safe:0,lv:""}; const T=fcT(min); const inQ=arr.filter(a=>a.at<=T+1e-9).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
+      const v=A0&&A0.vals?A0.vals[i.alc]:null; const use=v?Math.max(0,(Number(v.n)||0)-(Number(v.bad)||0)):null;
+      const at=v?(min=>{ if(min<A0.min) return base(min); const Tc=fcT(min); const inQ=arr.filter(a=>(pre7?a.at>=-1e-9:a.at>Tc0+1e-9)&&a.at<=Tc+1e-9).reduce((s,a)=>s+a.q,0);
+          const c=min<FC_START?0:cons(Tc)-(pre7?0:cons(Tc0)); const st=use+inQ-c; const safe=min<FC_START?0:cons(Tc+sT)-cons(Tc); return {T:Tc,inQ,c,st,safe,anc:true,lv:st<0?"bad":st<safe?"warn":""}; }):base;
+      L.push({i,row,unit:i.unit||1,arr,at,base,cons,idle,v,use}); });
+    if(L.length) out.push({d,ac,L,A0,Tc0}); });
   return out; }
+/* 실사 비교 상자: 실사 시각에 프로그램 예상(7시 기준) vs 상주원 실사, 차이 원인 나누기 */
+function fcAncHTML(g){ const A0=g.A0; if(!A0) return ""; const clkMin=A0.min;
+  const seqTxt=A0.seqText?`시컨스 ${esc(A0.seqText)}`:A0.seq!=null?`시컨스 ${A0.seq}번`:"시컨스 없음";
+  const rows=g.L.filter(x=>x.v&&!x.noN).map(x=>{ const b=x.base(clkMin); const pred=Math.floor(b.st); const diff=x.use-pred;
+    return `<tr><td>${esc(x.i.alc)}</td><td class="n">${fmtN(x.i.N)}</td><td class="n">${clkMin<FC_START?"":fmtN(b.inQ)}</td><td class="n">${clkMin<FC_START?"":fmtN(Math.round(b.c))}</td><td class="n fcv">${fmtN(pred)}</td>
+      <td class="n">${x.v.blank?"빈칸":fmtN(x.v.n)}</td><td class="n">${x.v.bad?fmtN(x.v.bad):""}</td><td class="n anc">${fmtN(x.use)}</td><td class="n ${diff<0?"bad":""}"><b>${diff>0?"+":""}${fmtN(diff)}</b></td></tr>`; }).join("");
+  const miss=Object.keys(A0.vals||{}).filter(a=>!g.L.some(x=>x.i.alc===a&&x.v));
+  return `<details class="fca" ${S.fcOpen&&S.fcOpen[g.d.key]===false?"":"open"} data-fcopen="${esc(g.d.key)}"><summary><b>상주원 실사 ${clkMin<FC_START?"":""}${fcLabel(clkMin)}</b>${A0.by?` · ${esc(A0.by)} 입력`:""} · ${seqTxt} · 이 시각부터 실사(불량 뺀 수량)에서 이어서 계산 <button class="btn sm ghost danger" data-fcadel="${esc(g.d.key)}" title="이 납품처 실사 반영 지우기">실사 지우기</button></summary>
+    <table class="fc"><thead><tr><th>ALC</th><th>7시 재고<br><small>납품계획 파일</small></th><th>도착<br><small>~${fcLabel(clkMin)}</small></th><th>소모<br><small>PBS+계획 ~${fcLabel(clkMin)}</small></th><th class="fcv">프로그램 예상<br><small>${fcLabel(clkMin)}</small></th><th>실사</th><th>불량</th><th>사용 가능</th><th>차이<br><small>실사−예상</small></th></tr></thead><tbody>${rows||`<tr><td colspan="9" class="note">맞는 품번 없음</td></tr>`}</tbody></table>
+    ${miss.length?`<div class="why">이 날 예상재고 품번에 없어 반영 안 함: ${esc(miss.join(", "))}</div>`:""}
+    <div class="why">${clkMin<FC_START?"7시 전 실사라 그날 소모 전 → 차이 = 실사 − 7시 재고(납품계획 파일의 HMC 재고). ":"프로그램 예상 = 7시 재고 + 도착 − 소모(PBS는 7시에 바로, 생산계획은 T(2시간)마다 고르게). "}차이가 크면: 7시 재고 숫자, 차 도착 시각·수량, 불량, 라인 진행(계획보다 빠름/늦음) 중 하나입니다.</div></details>`; }
+/* 카톡 재고 보고 읽기 */
+function fcParse(text){ const code2d={}, pn2={}; RULES.dests.forEach(d=>(d.parts||[]).forEach(p=>{ if(p.alc) code2d[String(p.alc).toUpperCase()]={d:d.key,alc:p.alc}; if(p.pn) pn2[String(p.pn).toUpperCase()]={d:d.key,alc:p.alc}; }));
+  const raw=String(text||"").replace(/\r/g,"").split("\n"); const lines=[]; raw.forEach(l=>{ if(/^\s*\(/.test(l)&&lines.length&&!/[:：]/.test(lines[lines.length-1])) lines[lines.length-1]+=l; else lines.push(l); });
+  const vals={}, bad=[], seqOf={}; let pend=new Set(), lastSeq=[]; let time=null;
+  const tm=String(text).match(/(오전|오후)?\s*(\d{1,2})\s*(?:[:시])\s*(\d{1,2})\s*분?/); if(tm&&!/[:：]\s*\d/.test(tm[0].slice(0,2))){ let h=+tm[2]; if(tm[1]==="오후"&&h<12) h+=12; if(h>=5&&h<=23) time=h*60+(+tm[3]||0); }
+  lines.forEach(l=>{ const t=l.trim(); if(!t) return;
+    const sq=t.match(/^시[컨퀀]스\s*[:：]?\s*(.*)$/); if(sq){ const tx=sq[1].replace(/입니다|이에요|임/g,"").trim(); pend.forEach(k=>{ seqOf[k]=tx||null; }); lastSeq=[...pend]; pend=new Set(); return; }
+    if(/^번\s*까지/.test(t)&&lastSeq.length){ lastSeq.forEach(k=>{ if(seqOf[k]) seqOf[k]+=" "+t; }); return; }
+    if(!/[:：]/.test(t)) return;
+    const [lhs,...rr]=t.split(/[:：]/); const rhs=rr.join(":");
+    let hit=null; const pm=lhs.match(/\(\s*([A-Za-z0-9]{2,5})\s*\)/); if(pm) hit=code2d[pm[1].toUpperCase()];
+    if(!hit){ const cm=lhs.match(/([A-Za-z]{1,3}\d{0,2}[A-Za-z0-9]?)\s*$/); if(cm) hit=code2d[cm[1].toUpperCase()]; }
+    if(!hit){ const pn=lhs.match(/\d{5}-[0-9A-Za-z]{5}/); if(pn) hit=pn2[pn[0].toUpperCase()]; }
+    if(!hit){ if(/[A-Za-z0-9]/.test(lhs)&&!/시[컨퀀]스|재고|현황|조사/.test(lhs)) bad.push(t); return; }
+    const nm=rhs.match(/^\s*(\d+)/); const bm=rhs.match(/불량\s*\)?\s*(\d+)/);
+    (vals[hit.d]=vals[hit.d]||{})[hit.alc]={n:nm?+nm[1]:0,blank:!nm,bad:bm?+bm[1]:0}; pend.add(hit.d); });
+  return {vals,bad,seqOf,time}; }
+async function fcPasteDlg(){ const P=S.plan; if(!P||!(P.date instanceof Date)) return; const dk=dayKey(P.date);
+  const n=new Date(); const def=`${String(n.getHours()).padStart(2,"0")}:${String(n.getMinutes()).padStart(2,"0")}`;
+  let cur={text:"",time:def,r:null};
+  const html=`<div class="fcp"><h3 style="margin:0 0 4px">상주원 재고 반영 · ${fmtDate(P.date)}</h3>
+    <p class="note" style="margin:0 0 6px">카톡 재고 보고를 그대로 붙여 넣으세요 (여러 납품처를 한 번에 넣어도 됨). <b>ALC : 수량</b>, <b>불량)n포함</b>(사용 가능 = 수량 − 불량), <b>시컨스</b>(기록만)를 읽습니다. 빈칸은 0개로 봅니다.</p>
+    <textarea id="fcpTxt" placeholder="강호산업 재고현황&#10;Y01 :21 불량)1포함&#10;Y02 :22&#10;...&#10;시컨스: 82번 입니다"></textarea>
+    <div class="row"><label>실사 시각 <input id="fcpTime" type="time" value="${def}" class="btn"></label><span class="note" id="fcpTimeNote"></span></div>
+    <div id="fcpPrev" class="note">붙여 넣으면 읽은 내용이 여기 나옵니다.</div></div>`;
+  const pr=dialogBox(html,"반영",760);
+  setTimeout(()=>{ const host=document.getElementById("dlgHost"); const ta=host.querySelector("#fcpTxt"), ti=host.querySelector("#fcpTime"), pv=host.querySelector("#fcpPrev"), tn=host.querySelector("#fcpTimeNote"); if(!ta) return;
+    const upd=src=>{ cur.text=ta.value; const r=fcParse(cur.text); cur.r=r;
+      if(src==="txt"&&r.time!=null){ ti.value=`${String(Math.floor(r.time/60)).padStart(2,"0")}:${String(r.time%60).padStart(2,"0")}`; tn.textContent="글에서 시각을 읽었습니다"; }
+      cur.time=ti.value;
+      const ds=Object.keys(r.vals); if(!ds.length){ pv.innerHTML=r.bad.length?`<span style="color:#b3261e">맞는 품번을 못 찾음: ${esc(r.bad.slice(0,5).join(" / "))}</span>`:"붙여 넣으면 읽은 내용이 여기 나옵니다."; return; }
+      pv.innerHTML=ds.map(k=>{ const d=RULES.dests.find(x=>x.key===k); const v=r.vals[k]; return `<div style="margin:6px 0"><b>${esc(String(d?d.short||d.key:k).replace(/\n/g," "))}</b> · ${k in r.seqOf?(r.seqOf[k]?`시컨스 ${esc(r.seqOf[k])}`:"시컨스 빈칸"):"시컨스 없음"} · ${Object.entries(v).map(([a,x])=>`${esc(a)} ${x.blank?"빈칸→0":x.n}${x.bad?`(불량 ${x.bad})`:""}`).join(", ")}</div>`; }).join("")+(r.bad.length?`<div style="color:#b3261e">못 읽은 줄: ${esc(r.bad.join(" / "))}</div>`:"");
+    };
+    ta.addEventListener("input",()=>upd("txt")); ti.addEventListener("input",()=>upd()); ta.focus(); },0);
+  const ok=await pr; if(!ok||!cur.r) return; const r=cur.r; const ds=Object.keys(r.vals); if(!ds.length){ toast("읽은 품번이 없어 반영하지 않았습니다"); return; }
+  const mm=/^(\d{1,2}):(\d{2})$/.exec(cur.time||""); if(!mm){ toast("실사 시각을 넣어 주세요"); return; } const min=+mm[1]*60+(+mm[2]);
+  const o=fcaLoad(); o[dk]=o[dk]||{}; ds.forEach(k=>{ o[dk][k]={min,seqText:r.seqOf[k]||null,vals:r.vals[k],by:AUTH.me?AUTH.me.name:"",at:Date.now()}; });
+  fcaSave(o); S.fcMin=Math.max(FC_START,Math.min(FC_END,Math.ceil(min/30)*30)); render();
+  toast(`상주원 실사 ${fcLabel(min)} 반영: ${ds.map(k=>{ const d=RULES.dests.find(x=>x.key===k); return String(d?d.short||d.key:k).replace(/\n/g," "); }).join(", ")}`,5000); }
+document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-fcpaste],[data-fcadel]"); if(!b) return; e.preventDefault();
+  if(!can("upload")){ toast("조회 권한은 입력할 수 없습니다"); return; }
+  if(b.dataset.fcpaste!=null) return fcPasteDlg();
+  const P=S.plan; if(!P||!(P.date instanceof Date)) return; const dk=dayKey(P.date); const o=fcaLoad();
+  if(!(await confirmBox(`${b.dataset.fcadel} 상주원 실사 반영을 지울까요? (7시 재고 기준 계산으로 돌아감)`,"지우기"))) return;
+  if(o[dk]){ delete o[dk][b.dataset.fcadel]; if(!Object.keys(o[dk]).length) delete o[dk]; } fcaSave(o); render(); });
+document.addEventListener("toggle",e=>{ const d=e.target; if(!d||!d.dataset||d.dataset.fcopen==null) return; S.fcOpen=S.fcOpen||{}; S.fcOpen[d.dataset.fcopen]=d.open; },true);
 function renderFcst(m){
   const E=fcEnsurePlan(); const steps=fcSteps();
   if(S.fcMin==null){ const n=new Date(); const t=Math.floor((n.getHours()*60+n.getMinutes())/30)*30; S.fcMin=E.P&&E.P.date instanceof Date&&dayKey(E.P.date)===dayKey(n)&&t>=FC_START?Math.min(t,FC_END):12*60; }
@@ -3275,30 +3355,37 @@ function renderFcst(m){
   firstOut.sort((a,b)=>a.t-b.t);
   const basis=P.manualOn?"관리자 배차 기준":P.edited?"프로그램 배차(수정됨) 기준":"프로그램 배차 기준";
   let h=`<div class="wrap dash"><div class="fc-tb">${E.sel}<span class="tabsep" aria-hidden="true"></span>${tSel}<span class="pill" title="자동 배차 탭에 지금 보이는 배차표로 계산">${basis}</span>
-    <label class="tg" for="fcmx"><input id="fcmx" type="checkbox" ${S.fcMx?"checked":""}> 30분 단위 표 전체 보기</label></div>
+    <label class="tg" for="fcmx"><input id="fcmx" type="checkbox" ${S.fcMx?"checked":""}> 30분 단위 표 전체 보기</label>
+    <span class="spacer"></span>${can("upload")?`<button class="btn primary" data-fcpaste title="상주원 카톡 재고 보고를 그대로 붙여 넣으면, 그 시각 실사로 예상재고를 다시 맞추고 차이 원인을 보여 줌">📋 상주원 재고 반영</button>`:""}</div>
     <div class="fc-sum"><span class="pill ${nBad?"bad":"good"}">${fcLabel(cur)} 결품 ${nBad}품목</span><span class="pill ${nWarn?"warn":""}">안전재고 미달 ${nWarn}품목</span>
     ${firstOut.length?`<span class="note" style="margin:0">가장 먼저 바닥나는 품목: ${firstOut.slice(0,4).map(o=>`<b>${nm(o.g.d)} ${esc(o.x.i.alc||"")} ${esc(o.x.i.pn)}</b> ${fcLabel(o.t)}`).join(" · ")}${firstOut.length>4?` 외 ${firstOut.length-4}개`:""}</span>`:`<span class="note" style="margin:0">내일 12:00까지 바닥나는 품목 없음</span>`}</div>
     <p class="note" style="margin:0 0 6px">예상 재고 = 7시 고객사 재고 + 그 시각까지 도착한 차수 수량 − 그 시각까지 소모(PBS + 생산계획). 차는 배차표 시각에 도착, 생산은 T(약 2시간) 안에서 고르게 소모한다고 봅니다. 빨강 = 결품, 주황 = 안전재고 미달(규칙의 안전 T 안에 쓸 양보다 적음).</p>`;
   if(!G.length) h+=`<p class="note">이 날짜에 생산계획(ALC)이 있는 납품처가 없습니다.</p>`;
   G.forEach(g=>{
     if(!S.fcMx){
-      h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">${fcLabel(cur)} 기준</small></h4><div class="fc-wrap"><table class="fc"><thead><tr><th>품번</th><th>ALC</th><th>7시 재고</th><th>소모 (~${fcLabel(cur)})</th><th>도착 (~${fcLabel(cur)})</th><th class="fcv">예상 재고</th><th>파렛트</th><th>다음 도착</th><th>바닥나는 시각</th></tr></thead><tbody>`;
+      const ancOn=g.A0&&cur>=g.A0.min;
+      h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">${fcLabel(cur)} 기준${ancOn?` · 상주원 실사 ${fcLabel(g.A0.min)}부터 이어서 계산`:""}</small></h4>${fcAncHTML(g)}<div class="fc-wrap"><table class="fc"><thead><tr><th>품번</th><th>ALC</th><th>${ancOn?`기준 재고<br><small>실사 ${fcLabel(g.A0.min)} · 없으면 7시</small>`:"7시 재고"}</th><th>소모 (${ancOn?"기준~":"~"}${fcLabel(cur)})</th><th>도착 (${ancOn?"기준~":"~"}${fcLabel(cur)})</th><th class="fcv">예상 재고</th><th>파렛트</th><th>다음 도착</th><th>바닥나는 시각</th></tr></thead><tbody>`;
       g.L.forEach(x=>{ if(x.noN){ h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td><td colspan="7" class="note" style="color:var(--muted)">고객사 7시 재고 없음 → 계산 안 함 (재고 파일 고객사 재고 탭에 이 품번 줄이 없음)</td></tr>`; return; }
         const r=x.at(cur); const nx=x.arr.filter(a=>a.at>r.T+1e-9).sort((a,b)=>a.at-b.at)[0]; const z=steps.find(t=>t>=cur&&x.at(t).st<0);
-        h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td><td class="n" title="${esc(x.i.nSrc||"")}">${fmtN(x.i.N)}</td><td class="n">${fmtN(Math.round(r.c))}</td><td class="n">${fmtN(r.inQ)}</td>
+        h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td>${r.anc?`<td class="n anc" title="상주원 실사 ${fcLabel(g.A0.min)}: ${x.v.blank?"빈칸(0으로 봄)":fmtN(x.v.n)+"개"}${x.v.bad?` 중 불량 ${x.v.bad}개 제외`:""}">${fmtN(x.use)}${x.v.bad?`<small> (불량 ${x.v.bad} 뺌)</small>`:""}</td>`:`<td class="n" title="${esc(x.i.nSrc||"")}">${fmtN(x.i.N)}</td>`}<td class="n">${fmtN(Math.round(r.c))}</td><td class="n">${fmtN(r.inQ)}</td>
           <td class="n fcv ${r.lv}">${fmtN(Math.floor(r.st))}</td><td class="n">${(r.st/x.unit).toFixed(1)}</td>
           <td>${nx?`${esc(nx.label)} ${esc(nx.next?"내일 ":"")}${esc(nx.time||"")} · ${fmtN(nx.q)}개`:`<span class="note">-</span>`}</td><td class="${z!=null?"bad":""}">${z!=null?fcLabel(z):`<span class="note">없음${x.idle?" · 오늘·내일 생산 없음":""}${x.i.stop?" · 단종(출고 보류)":""}</span>`}</td></tr>`; });
       h+=`</tbody></table></div>`;
     } else {
-      h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">30분 단위 예상 재고(개) · 파란 밑줄 = 차 도착</small></h4><div class="fc-wrap"><table class="fc mx"><thead><tr><th class="stk">품번 · ALC</th>${steps.map(t=>`<th class="${t===cur?"cur":""}" data-fcpick="${t}" style="cursor:pointer" title="이 시각 고르기">${fcLabel(t).replace("내일 ","내일<br>")}</th>`).join("")}</tr></thead><tbody>`;
+      h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">30분 단위 예상 재고(개) · 파란 밑줄 = 차 도착${g.A0?` · 초록 테두리 = 상주원 실사 ${fcLabel(g.A0.min)} 반영`:""}</small></h4>${fcAncHTML(g)}<div class="fc-wrap mxw"><table class="fc mx"><thead><tr><th class="stk">품번 · ALC</th>${steps.map(t=>`<th class="${t===cur?"cur":""}" data-fcpick="${t}" style="cursor:pointer" title="이 시각 고르기">${fcLabel(t).replace("내일 ","내일<br>")}</th>`).join("")}</tr></thead><tbody>`;
       g.L.forEach(x=>{ h+=`<tr><th class="stk" style="text-align:left;font-weight:500">${esc(x.i.pn)} <b>${esc(x.i.alc||"")}</b></th>`;
         if(x.noN){ h+=`<td colspan="${steps.length}" style="text-align:left;color:var(--muted)">고객사 7시 재고 없음 → 계산 안 함</td></tr>`; return; }
         let prevIn=x.at(steps[0]-30).inQ;
-        steps.forEach(t=>{ const r=x.at(t); const arrv=r.inQ>prevIn; prevIn=r.inQ; h+=`<td class="${r.lv}${arrv?" arr":""}${t===cur?" cur":""}" title="${fcLabel(t)} · 소모 ${Math.round(r.c)} · 도착 ${r.inQ}${arrv?" (차 도착)":""}">${Math.floor(r.st)}</td>`; });
+        steps.forEach(t=>{ const r=x.at(t); const arrv=r.anc&&!(t-30>=g.A0.min)?false:r.inQ>prevIn; prevIn=r.inQ; const ak=g.A0&&x.v&&t>=g.A0.min&&t-30<g.A0.min; h+=`<td class="${r.lv}${arrv?" arr":""}${t===cur?" cur":""}${ak?" ancc":""}" title="${fcLabel(t)} · 소모 ${Math.round(r.c)} · 도착 ${r.inQ}${arrv?" (차 도착)":""}">${Math.floor(r.st)}</td>`; });
         h+=`</tr>`; });
       h+=`</tbody></table></div>`; } });
   m.innerHTML=h+`</div>`;
-  const cm=m.querySelector(".mx th.cur"); if(cm){ const w=cm.closest(".fc-wrap"); if(w) w.scrollLeft=Math.max(0,cm.offsetLeft-260); }
+  // 30분 표: 모든 고객사 표의 칸 너비가 같고, 가로로 밀면 다 같이 움직임 → 고른 시각(파란 세로줄)이 같은 위치
+  const ws=[...m.querySelectorAll(".fc-wrap.mxw")]; if(ws.length){ const cm=ws[0].querySelector("th.cur"); const x=S.fcScroll!=null?S.fcScroll:cm?Math.max(0,cm.offsetLeft-300):0;
+    if(cm){ const vis=cm.offsetLeft-x; if(vis<230||vis>ws[0].clientWidth-60) S.fcScroll=Math.max(0,cm.offsetLeft-300); else S.fcScroll=x; }
+    let lock=true; const sl=S.fcScroll||0;   // render()가 이전 스크롤을 되돌린 뒤에 맞춤
+    setTimeout(()=>{ ws.forEach(w=>{ w.scrollLeft=sl; }); setTimeout(()=>{ lock=false; },50); },0);
+    ws.forEach(w=>w.addEventListener("scroll",()=>{ if(lock) return; lock=true; S.fcScroll=w.scrollLeft; ws.forEach(o=>{ if(o!==w) o.scrollLeft=w.scrollLeft; }); lock=false; },{passive:true})); }
 }
 document.addEventListener("change",e=>{ const el=e.target; if(el.id==="fcmin"){ S.fcMin=Number(el.value); render(); } else if(el.id==="fcmx"){ S.fcMx=el.checked; render(); } });
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-fcstep],[data-fcnow],[data-fcpick]"); if(!b) return;
@@ -4148,7 +4235,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-07d";
+const APP_VER="2026-12-07e";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
