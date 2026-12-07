@@ -3247,14 +3247,15 @@ function fcItems(P){ const out=[];
   (P.alcCalc||[]).forEach(ac=>{ const d=P.dests.find(x=>x.key===ac.d.key); if(!d) return; const rule=destRuleOf(d);
     const sT=rule.safetyT==null||rule.safetyT===""?0.5:Number(rule.safetyT);
     const trips=d.trips; const L=[];
-    ac.items.forEach(i=>{ if(i.N==null||i.stop) return; const row=d.rows.find(r=>(r.alc||r.pn)===(i.alc||i.pn));
+    ac.items.forEach(i=>{ const row=d.rows.find(r=>(r.alc||r.pn)===(i.alc||i.pn));
       const qty=ti=>row?Number(row.qty[ti])||0:0;
-      if(i.a.pbs+i.a.Dt+i.a.D1t<=0&&!trips.some((t,ti)=>qty(ti)>0)) return;
+      const idle=i.a.pbs+i.a.Dt+i.a.D1t<=0;   // 오늘·내일 생산 없음 (재고 그대로) — 숨기지 않고 표시
+      if(i.N==null){ L.push({i,row,unit:i.unit||1,arr:[],noN:true,idle,at:()=>({T:0,inQ:0,c:0,st:NaN,safe:0,lv:""}),cons:()=>0}); return; }
       const slots=[...(i.a.D||[]).map(v=>v||0),...(i.a.D1||[]).map(v=>v||0)]; while(slots.length<20) slots.push(0);
       const cons=x=>{ x=Math.max(0,Math.min(20,x)); const f=Math.floor(x); let c=i.a.pbs||0; for(let k=0;k<f;k++) c+=slots[k]; if(f<20) c+=(x-f)*slots[f]; return c; };
       const arr=trips.map((t,ti)=>{ const q=qty(ti); if(!q) return null; const at=timeToT(t.time,!!t.next); return {ti,q,at:at==null?(t.next?10:0):at,label:t.label,time:t.time,next:!!t.next}; }).filter(Boolean);
       const at=min=>{ const T=fcT(min); const inQ=arr.filter(a=>a.at<=T+1e-9).reduce((s,a)=>s+a.q,0); const c=cons(T); const st=i.N+inQ-c; const safe=cons(T+sT)-c; return {T,inQ,c,st,safe,lv:st<0?"bad":st<safe?"warn":""}; };
-      L.push({i,row,unit:i.unit||1,arr,at,cons}); });
+      L.push({i,row,unit:i.unit||1,arr,at,cons,idle}); });
     if(L.length) out.push({d,ac,L}); });
   return out; }
 function renderFcst(m){
@@ -3265,7 +3266,7 @@ function renderFcst(m){
   const P=E.P, G=fcItems(P), cur=S.fcMin;
   const nm=d=>esc(String(d.short||d.key||d.name).replace(/\n/g," "));
   let nBad=0,nWarn=0; const firstOut=[];
-  G.forEach(g=>g.L.forEach(x=>{ const r=x.at(cur); if(r.lv==="bad") nBad++; else if(r.lv==="warn") nWarn++;
+  G.forEach(g=>g.L.forEach(x=>{ if(x.noN) return; const r=x.at(cur); if(r.lv==="bad") nBad++; else if(r.lv==="warn") nWarn++;
     const z=steps.find(t=>x.at(t).st<0); if(z!=null) firstOut.push({g,x,t:z}); }));
   firstOut.sort((a,b)=>a.t-b.t);
   const basis=P.manualOn?"관리자 배차 기준":P.edited?"프로그램 배차(수정됨) 기준":"프로그램 배차 기준";
@@ -3278,14 +3279,16 @@ function renderFcst(m){
   G.forEach(g=>{
     if(!S.fcMx){
       h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">${fcLabel(cur)} 기준</small></h4><div class="fc-wrap"><table class="fc"><thead><tr><th>품번</th><th>ALC</th><th>7시 재고</th><th>소모 (~${fcLabel(cur)})</th><th>도착 (~${fcLabel(cur)})</th><th>예상 재고</th><th>파렛트</th><th>다음 도착</th><th>바닥나는 시각</th></tr></thead><tbody>`;
-      g.L.forEach(x=>{ const r=x.at(cur); const nx=x.arr.filter(a=>a.at>r.T+1e-9).sort((a,b)=>a.at-b.at)[0]; const z=steps.find(t=>t>=cur&&x.at(t).st<0);
+      g.L.forEach(x=>{ if(x.noN){ h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td><td colspan="7" class="note" style="color:var(--muted)">고객사 7시 재고 없음 → 계산 안 함 (재고 파일 고객사 재고 탭에 이 품번 줄이 없음)</td></tr>`; return; }
+        const r=x.at(cur); const nx=x.arr.filter(a=>a.at>r.T+1e-9).sort((a,b)=>a.at-b.at)[0]; const z=steps.find(t=>t>=cur&&x.at(t).st<0);
         h+=`<tr><td>${esc(x.i.pn)}</td><td>${esc(x.i.alc||"")}</td><td class="n" title="${esc(x.i.nSrc||"")}">${fmtN(x.i.N)}</td><td class="n">${fmtN(Math.round(r.c))}</td><td class="n">${fmtN(r.inQ)}</td>
           <td class="n ${r.lv}">${fmtN(Math.floor(r.st))}</td><td class="n">${(r.st/x.unit).toFixed(1)}</td>
-          <td>${nx?`${esc(nx.label)} ${esc(nx.next?"내일 ":"")}${esc(nx.time||"")} · ${fmtN(nx.q)}개`:`<span class="note">-</span>`}</td><td class="${z!=null?"bad":""}">${z!=null?fcLabel(z):`<span class="note">없음</span>`}</td></tr>`; });
+          <td>${nx?`${esc(nx.label)} ${esc(nx.next?"내일 ":"")}${esc(nx.time||"")} · ${fmtN(nx.q)}개`:`<span class="note">-</span>`}</td><td class="${z!=null?"bad":""}">${z!=null?fcLabel(z):`<span class="note">없음${x.idle?" · 오늘·내일 생산 없음":""}${x.i.stop?" · 단종(출고 보류)":""}</span>`}</td></tr>`; });
       h+=`</tbody></table></div>`;
     } else {
       h+=`<h4 class="fc-h">${nm(g.d)} <small class="note">30분 단위 예상 재고(개) · 파란 밑줄 = 차 도착</small></h4><div class="fc-wrap"><table class="fc mx"><thead><tr><th class="stk">품번 · ALC</th>${steps.map(t=>`<th class="${t===cur?"cur":""}" data-fcpick="${t}" style="cursor:pointer" title="이 시각 고르기">${fcLabel(t).replace("내일 ","내일<br>")}</th>`).join("")}</tr></thead><tbody>`;
       g.L.forEach(x=>{ h+=`<tr><th class="stk" style="text-align:left;font-weight:500">${esc(x.i.pn)} <b>${esc(x.i.alc||"")}</b></th>`;
+        if(x.noN){ h+=`<td colspan="${steps.length}" style="text-align:left;color:var(--muted)">고객사 7시 재고 없음 → 계산 안 함</td></tr>`; return; }
         let prevIn=x.at(steps[0]-30).inQ;
         steps.forEach(t=>{ const r=x.at(t); const arrv=r.inQ>prevIn; prevIn=r.inQ; h+=`<td class="${r.lv}${arrv?" arr":""}${t===cur?" cur":""}" title="${fcLabel(t)} · 소모 ${Math.round(r.c)} · 도착 ${r.inQ}${arrv?" (차 도착)":""}">${Math.floor(r.st)}</td>`; });
         h+=`</tr>`; });
@@ -4141,7 +4144,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-07a";
+const APP_VER="2026-12-07b";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
