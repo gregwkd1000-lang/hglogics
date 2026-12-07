@@ -839,6 +839,9 @@ function outStatus(P){ const sh=S.book&&S.book.byName["출고 상세"]; if(!sh||
     const v=row[C.date]; if(v instanceof Date&&dayKey(v)===dk&&!autoSet.has(r)) manual++; }
   let monthOk=true; for(let r=C.row+1;r<=last;r++){ const v=(sh.raw[r]||[])[C.date]; if(v instanceof Date){ monthOk=v.getMonth()===P.date.getMonth()&&v.getFullYear()===P.date.getFullYear(); break; } }
   return {sh,C,auto,manual,last,monthOk}; }
+// 출고 확정으로 출고 상세에 넣은 줄(k0 날짜 이후 확정분)의 품번 수량 합: 확정하면 입출고 현 재고가 바로 줄어드는데, 그날 배차는 아침 재고(출고 전) 기준이어야 하므로 되돌려 더함 (12/7 강호 Y01 사내 12 → 확정 후 0으로 보여 '확인 필요' 뜸)
+function outConfBack(pn,k0){ const sh=S.book&&S.book.byName["출고 상세"]; if(!sh) return 0; const C=outCols(sh); if(!C||C.pn<0||C.qty<0) return 0; let q=0;
+  Object.entries(outLoad()).forEach(([dk,rows])=>{ if(Number(dk)<k0) return; (rows||[]).forEach(r=>{ const row=sh.raw[r]||[]; if(String(row[C.pn]??"").trim()===pn) q+=Number(row[C.qty])||0; }); }); return q; }
 async function outInsert(){ const P=S.plan; if(!P) return; if(!can("upload")){ toast("조회 권한은 넣을 수 없습니다"); return; }
   const st=outStatus(P); if(!st){ toast("올린 재고 파일에 '출고 상세' 탭이 없습니다. 재고 엑셀을 먼저 올려 주세요."); return; }
   const rows=outRows(P); if(!rows.length){ toast("넣을 출고가 없습니다"); return; }
@@ -2252,7 +2255,8 @@ function alcItems(d,A,M,Di,trips,ns){
         // 재고오차 파일: 앞 날짜 다음 날 ~ 이 날짜 사이 일자 줄은 이미 실물에서 빠진(늘어난) 수량 → 그대로 이어서 반영
         let fq=0; for(let t=+dL+864e5;t<=+dD+36e5;t+=864e5) fq+=diffSum(p.pn,new Date(t)); n+=fq;
         N=Math.max(0,Math.round(n)); nSrc=`추정 · ${fmtMD(dL)} 7시 재고${used.length?` ± ${used.join("·")} 출고·생산`:" 그대로"}${fq?` ${fq>0?"+":"−"} 재고오차 파일 ${Math.abs(fq)}`:""} (이 날짜 재고 파일 없음)`; } }
-    let H=null, hSrc=""; if(!ALC_ONLY&&man&&man.H!=null){ H=man.H; hSrc="납품계획 파일(그날 아침)"; } else if(M.mb52.has(p.pn)){ H=M.mb52.get(p.pn); hSrc="MB52 전산 가용"; } else if(M.wh[p.pn]!=null){ H=M.wh[p.pn]; hSrc="입출고 탭 현 재고"; }
+    let H=null, hSrc=""; if(!ALC_ONLY&&man&&man.H!=null){ H=man.H; hSrc="납품계획 파일(그날 아침)"; } else if(M.mb52.has(p.pn)){ H=M.mb52.get(p.pn); hSrc="MB52 전산 가용"; } else if(M.wh[p.pn]!=null){ H=M.wh[p.pn]; hSrc="입출고 탭 현 재고";
+      try{ let L=Di; while(L>0&&M.cust.extra&&M.cust.extra.has(L)) L--; const ob=outConfBack(p.pn,dayKey(M.cust.dates[L])); if(ob){ H+=ob; hSrc+=` + 출고 확정분 ${ob}(확정 전 아침 재고로 계산)`; } }catch(e){ console.warn("outBack",e); } }
     // [ALC만으로 납품계획 칸 채우기] 재고 파일보다 뒤 날짜면 사내 재고를 그날 아침으로: 재고 파일 마지막 날 사내 재고 − 그 뒤 납품 + 입고 상세 입고 (관리자 12/2: Y01 84−36=48)
     if(!(!ALC_ONLY&&man&&man.H!=null)&&H!=null&&M.cust.extra&&M.cust.extra.has(Di)){ try{ let L=Di; while(L>0&&M.cust.extra.has(L)) L--; const adj=[];
       for(let j=L+1;j<=Di;j++){ if(!(M.cust.dates[j] instanceof Date)) continue; const k=fpPrevK(d,p.alc,p.pn,j); const pv=fpPrevIdx(M,j); const rin=pv>=0?fpIn(M,p.pn,M.cust.dates[pv]):0;
@@ -2833,7 +2837,7 @@ function planWarnings(plan){
     if(!v && t.veh) w.push({lv:"warn",t:`${d.name.replace(/\n/g," ")} ${t.label}: 등록되지 않은 차량 ${t.veh}`});
     if(pal && t.time && t.veh && !t.next){ const k=t.veh+"|"+t.time.replace(/\s/g,""); if(slot[k]) w.push({lv:"warn",t:`${t.veh} 차량이 ${t.time}에 ${slot[k]}·${d.name.replace(/\n/g," ")} 두 곳에 배정됨`}); else slot[k]=d.name.replace(/\n/g," "); }
   }); d.rows.forEach(r=>{ used[r.pn]=(used[r.pn]||0)+r.qty.reduce((a,b)=>a+(Number(b)||0),0); if(!r.unit) w.push({lv:"warn",t:`${r.pn}: 입출고 탭에 적입수량이 없어 1개=1파렛트로 계산`}); }); });
-  Object.entries(used).forEach(([pn,q])=>{ const s=M.wh[pn]; if(s!=null && q>s) w.push({lv:"warn",t:`${pn}: 배차 ${fmtN(q)}개 > 창고 현 재고 ${fmtN(s)}개 · 당일 입고 예정 확인`}); });
+  Object.entries(used).forEach(([pn,q])=>{ let s=M.wh[pn]; if(s!=null&&!M.mb52.has(pn)&&plan.date instanceof Date) s+=outConfBack(pn,dayKey(plan.date)); if(s!=null && q>s) w.push({lv:"warn",t:`${pn}: 배차 ${fmtN(q)}개 > 창고 현 재고 ${fmtN(s)}개 · 당일 입고 예정 확인`}); });
   (plan.calc||[]).forEach(c=>{ if(c.st.missing) w.push({lv:"warn",t:`${c.dest.name.replace(/\n/g," ")} ${c.pn}: 고객사 재고 탭에서 찾지 못함`}); else if(c.st.stock0==null) w.push({lv:"warn",t:`${c.dest.name.replace(/\n/g," ")} ${c.pn}: 이 날짜 7시 재고가 비어 있음`}); else if(c.usage==null) w.push({lv:"warn",t:`${c.pn}: 사용량을 추정할 출고 기록이 부족 → 규칙에서 직접 입력`}); });
   if(M.mbOld) w.push({lv:"warn",t:`MB52 탭이 ${fmtMD(M.mbOld.mb)} 조회라 재고 파일 날짜(${fmtMD(M.mbOld.last)})보다 오래됐습니다 → 사내 재고는 입출고 탭 "현 재고"로 계산했습니다. MB52를 새로 조회해 넣으면 그 값을 씁니다`});
   { const est=[]; (plan.alcCalc||[]).forEach(ac=>(ac.items||[]).forEach(i=>{ if(String(i.nSrc||"").startsWith("추정")) est.push(i); }));
@@ -4235,7 +4239,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-07e";
+const APP_VER="2026-12-07f";
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
