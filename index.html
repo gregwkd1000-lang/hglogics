@@ -238,6 +238,11 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 .xlform{overflow:auto;background:#fff;color:#000;border:1px solid var(--line);border-radius:8px;padding:8px;max-width:100%}
 .xlform table{border-collapse:collapse;table-layout:fixed;font-family:"Malgun Gothic","맑은 고딕",var(--font);font-size:12px;background:#fff;color:#000}
 .xlform td{overflow:hidden;white-space:nowrap;padding:0 3px;line-height:1.15;text-overflow:clip}
+.xlform td.xdiff{box-shadow:inset 0 0 0 2px #D93025;font-weight:700}
+.fcmp{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
+.fcmp>div{min-width:0}.fcmp h4{margin:0 0 4px;font-size:14px}.fcmp .fp{color:#1A73E8}.fcmp .fm{color:#C5221F}
+.btn.kakao{background:#FEE500;border-color:#FEE500;color:#191919;font-weight:700}.btn.kakao:hover{background:#F2D900;border-color:#F2D900}
+.kkrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.kkrow .note{margin:0}
 .pform{margin:0}.pform h3{margin:0 0 6px;font-size:15px}
 .fc-tb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:-18px;z-index:6;background:var(--bg);margin:-18px 0 0;padding:14px 0 10px;border-bottom:1px solid var(--line)}   /* 예상재고: 기준일·시각 줄은 아래로 내려도 위에 고정 */
 .fc-sum{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
@@ -483,6 +488,15 @@ const DB = {
   all(){ return new Promise((res)=>{ if(!DB.db) return res([]); try{ const r=DB.tx("readonly").getAll(); r.onsuccess=()=>res(r.result||[]); r.onerror=()=>res([]);}catch(e){res([])} }); },
   del(id){ return new Promise((res)=>{ if(!DB.db) return res(false); try{ const r=DB.tx("readwrite").delete(id); r.onsuccess=()=>res(true); r.onerror=()=>res(false);}catch(e){res(false)} }); }
 };
+/* (12/8 속도) 납품계획(ALC) 엑셀 분석 결과를 이 PC에 저장 → 다음부터는 엑셀을 다시 읽지 않음
+   (분석 코드가 바뀌면 저장본을 버리고 다시 읽음) */
+const ALCC={db:null,ver:"",
+  open(){ return new Promise(res=>{ try{ const rq=indexedDB.open("dispatch-alcp",1); rq.onupgradeneeded=()=>rq.result.createObjectStore("p",{keyPath:"id"});
+      rq.onsuccess=()=>{ ALCC.db=rq.result; res(true); }; rq.onerror=()=>res(false); }catch(e){ res(false); } }); },
+  all(){ return new Promise(res=>{ if(!ALCC.db) return res(new Map()); try{ const r=ALCC.db.transaction("p","readonly").objectStore("p").getAll(); r.onsuccess=()=>res(new Map((r.result||[]).map(x=>[String(x.id),x]))); r.onerror=()=>res(new Map()); }catch(e){ res(new Map()); } }); },
+  putMany(L){ return new Promise(res=>{ if(!ALCC.db||!L.length) return res(false); try{ const tx=ALCC.db.transaction("p","readwrite"); const st=tx.objectStore("p");
+      L.forEach(([id,a])=>{ try{ st.put({id:String(id),v:ALCC.ver,a}); }catch(e){} }); tx.oncomplete=()=>res(true); tx.onerror=tx.onabort=()=>res(false); }catch(e){ res(false); } }); },
+  del(id){ if(!ALCC.db) return; try{ ALCC.db.transaction("p","readwrite").objectStore("p").delete(String(id)); }catch(e){} } };
 const LS = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
 /* ---------- 공유 서버 (깃허브 웹사이트용 · config.js 의 DISPATCH_API 가 있으면 켜짐) ----------
    회원·올린 엑셀·배차 규칙·수정한 배차·고친 이유를 구글 Apps Script 서버에 저장해 모두가 같은 화면을 봄.
@@ -534,7 +548,7 @@ if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(
   DB.del=async id=>{ if(!canDelUp()) return false; await _del(id); const was=UPQ.ids.delete(String(id)); if(was){ upqSave(); upqChip(); } if(!srvCanWrite()) return false;
     try{ const j=await api("delFile",{id}); api("delStates",{prefix:`dispatch.plan.${id}.`}).catch(()=>{}); return !!j.ok; }catch(e){ srvFail(e); return false; } };
   DB.all=async()=>{ const local=await _all(); let list;
-    try{ const j=await api("listFiles",{}); if(!j.ok) return local; list=j.files; }catch(e){ console.error(e); SRV.online=false; return local; }
+    try{ const lp=SRV.listP; SRV.listP=null; const j=await (lp||api("listFiles",{})); if(!j.ok) return local; list=j.files; }catch(e){ console.error(e); SRV.online=false; return local; }
     const have=new Map(local.map(u=>[String(u.id),u])); const out=[];
     // (12/6) 계산에 쓰는 파일만 먼저 받음: 생산계획(ALC)·재고 오차 내역 전부 + 지금 쓰는 재고 파일 1개.
     //        지난 재고 파일은 이력에서 [불러오기]·[받기]를 누를 때 그 파일만 받음 (목록에는 그대로 보임)
@@ -1358,7 +1372,7 @@ function render(){
     const seen={}; const els={}; document.querySelectorAll("body *").forEach(e=>{ const k=(e.id?"#"+e.id:"")+"."+String(e.className||"").trim(); seen[k]=(seen[k]||0)+1; (els[k]=els[k]||[]).push(e); });
     saved.forEach(x=>{ const e=(els[x.k]||[])[x.n-1]; if(e){ e.scrollTop=x.t; e.scrollLeft=x.l; } });
     window.scrollTo(0,y); }
-  if(S.formView&&S.view==="plan"&&document.querySelector("[data-pform]")) setTimeout(()=>fillForms().catch(e=>console.warn("forms",e)),0);
+  if(S.formView&&S.view==="plan"&&document.querySelector("[data-pform],[data-pcmp]")) setTimeout(()=>fillForms().catch(e=>console.warn("forms",e)),0);
 }
 function renderInner(){
   renderTabs();
@@ -3092,8 +3106,9 @@ function cmpData(P,ac){ const pd=P.dests.find(x=>x.key===ac.d.key)||ac.dest; con
   const cols2=cols.filter(col=>codes0.some(c=>pVal(c,col)>0||mVal(c,col)>0)||(hasP(col)&&hasM(col))); cols.length=0; cols.push(...cols2);
   const codes=codes0;
   return {pd,A,pT,pN,mT,mN,cols,codes,pVal,mVal,unit,pnOf,edited:!!(useEdited&&P.edited),fromCalc:!useEdited}; }
-function cmpHTML(P){ const all=P.alcCalc||[]; const acs=all.filter(ac=>ac.A&&ac.A.manual&&Object.values(ac.A.manual).some(m=>(m.t||[]).some(x=>x>0)||m.nx>0)
-    &&!(ac.d.alcSrc&&all.some(o=>o!==ac&&o.A===ac.A)));   // 에프유 RG3처럼 다른 납품처 파일을 빌려 쓰면 관리자 표가 따로 없음
+function cmpAcs(P){ const all=P.alcCalc||[]; return all.filter(ac=>ac.A&&ac.A.manual&&Object.values(ac.A.manual).some(m=>(m.t||[]).some(x=>x>0)||m.nx>0)
+    &&!(ac.d.alcSrc&&all.some(o=>o!==ac&&o.A===ac.A))); }   // 에프유 RG3처럼 다른 납품처 파일을 빌려 쓰면 관리자 표가 따로 없음
+function cmpHTML(P){ const acs=cmpAcs(P);
   if(!acs.length) return `<p class="note">이 날짜에 관리자 납품계획 파일이 올라온 납품처가 없습니다.</p>`;
   let allCell=0, allSame=0; const parts=acs.map(ac=>{ const D=cmpData(P,ac); const nm=esc(String(ac.d.short||ac.d.name||ac.d.key).replace(/\n/g," "));
     const tripOf=(side,col)=>side==="p"?(col.nx?D.pN[col.i]:D.pT[col.i]):(col.nx?D.mN[col.i]:D.mT[col.i]);
@@ -3449,13 +3464,12 @@ function renderPlan(m){
       <span class="pill${P.edited&&!P.manualOn?"":" good"}">${twin(["관리자 납품계획 그대로","자동 계산","수정됨"],P.manualOn?0:P.edited?2:1)}</span>
       ${P.manualAvail?`<button class="btn${S.cmpView?" primary":""}" data-pact="cmpView" title="왼쪽 프로그램 배차표, 오른쪽 관리자 배차표를 나란히 보고 다른 칸을 표시">${twin(["관리자 배차와 비교","비교 닫기"],S.cmpView?1:0)}</button>`:""}
       ${P.manualAvail&&!S.cmpView?`<button class="btn ${P.manualOn?"mtg-prog":"mtg-man"}" data-pact="manualToggle" title="이 날짜에 관리자가 짠 납품계획이 들어 있습니다">${twin(["프로그램 배차로 보기","관리자 배차로 보기"],P.manualOn?0:1)}</button>`:""}
-      ${S.cmpView?"":`<button class="btn${S.formView?" primary":""}" data-pact="formView" title="관리자가 짜거나 ALC로 프로그램이 짠 납품계획 엑셀 양식 그대로 보기">${twin(["납품계획 양식으로 보기","배차표로 보기"],S.formView?1:0)}</button>`}
+      ${`<button class="btn${S.formView?" primary":""}" data-pact="formView" title="${S.cmpView?"프로그램·관리자 납품계획을 엑셀 양식 그대로 나란히 보고 다른 칸을 빨간 테두리로 표시":"관리자가 짜거나 ALC로 프로그램이 짠 납품계획 엑셀 양식 그대로 보기"}">${twin(["납품계획 양식으로 보기","배차표로 보기"],S.formView?1:0)}</button>`}
       <span class="spacer"></span>
       ${P.edited?`<button class="btn" data-pact="regen" title="표에서 직접 고친 수량·차량을 지우고 지금 규칙으로 새로 계산">고친 내용 지우고 자동 계산</button>`:""}
       ${(()=>{ try{ const byD=alcUploadsFor(P.date); const n=Object.values(byD).filter(L=>L.length>=2).length; return n?`<button class="btn" data-pact="chgView" title="같은 날짜 납품계획 파일을 두 번 이상 올린 납품처: 바로 전에 올린 파일과 달라진 점">변경사항 <span class="pill warn" style="margin-left:2px">${n}곳</span></button>`:""; }catch(e){ return ""; } })()}
       ${!S.cmpView&&S.book&&S.book.byName["출고 상세"]?(()=>{ const st=outStatus(P); const n=st?st.auto.length:0; return `${n?`<span class="pill good" title="재고 엑셀 출고 상세 탭에 기입됨">✓ 출고 확정 ${n}줄</span>`:""}<button class="btn${n?"":" primary"}" data-pact="outIns" title="실제로 보낸 대로 고친 배차표를 재고 엑셀 출고 상세 탭에 자동 기입 (기입 내용을 먼저 보여 줌)">${n?"출고 다시 확정":"출고 확정"}</button>${n?`<button class="btn" data-pact="outCancel" title="이 날짜에 출고 확정으로 기입한 줄만 지움 (손입력 줄은 그대로)">출고 확정 취소</button><button class="btn" data-pact="outXlsx" title="출고 상세가 들어간 사내 재고 엑셀(서식·수식 그대로) 받기">재고 엑셀 받기</button>`:""}`; })():""}
       <button class="btn" data-pact="xlsxAll" title="고객사를 골라 고른 곳만 납품계획·ALC·PICKING 3탭 엑셀로 받기 (고객사마다 파일 하나)">${twin(["납품계획 엑셀 받기 (고객사 선택 · 프로그램 기준)","납품계획 엑셀 받기 (고객사 선택 · 관리자 기준)"],P.manualOn?1:0)}</button>
-      <button class="btn primary" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button>
     </div>
     ${W.length?warnBlock(W,"plan"):`<div class="warns"><div class="wn ok">차량 적재, 창고 재고, 시간 겹침 모두 이상 없음</div></div>`}
     <div class="srcbar">${RULES.dests.map((d,dI)=>{ const nm=esc((d.short||d.key||d.name).replace(/\n/g," ")); if(d.method!=="alc") return `<span class="chip">${nm} · 재고 평균</span>`;
@@ -3463,7 +3477,7 @@ function renderPlan(m){
       ${AUTH.db&&!USE_API?`<span class="chip" id="snapChip" title="날짜·납품처별 입력값과 프로그램·관리자 배차를 공유 저장소에 남김 → Claude가 파일 없이 분석">${esc(snapText())}</span>`:""}
       ${P.edited?`<span class="chip miss" title="표에서 직접 고친 수량이 저장돼 있음. 자동 계산으로 되돌리기를 누르면 새로 계산">✎ 손으로 고친 배차 보는 중</span>`:""}</div>
     <div class="offbar"><b>오늘 쉬는 차량</b>${RULES.vehicles.map(v=>`<button type="button" class="btn sm${(P.off||[]).includes(String(v.no))?" on":""}" data-off="${esc(v.no)}" aria-pressed="${(P.off||[]).includes(String(v.no))}">${esc(v.no)}${v.driver?` <small>${esc(v.driver)}</small>`:""}</button>`).join("")}<span class="note">누르면 그 차가 맡은 차수를 배차 규칙의 "대신 차량"으로 바꿉니다 (이 날짜만)</span></div>
-    ${S.cmpView&&P.manualAvail?cmpHTML(P):`<p class="note" style="margin:0">수량 칸을 고치면 파렛트와 적재 합계가 바로 다시 계산됩니다. 시각과 차량도 표에서 바로 바꿀 수 있습니다.</p>
+    ${S.cmpView&&P.manualAvail?`<div class="kkrow"><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>${S.formView?formCmpHTML(P):cmpHTML(P)}`:`<div class="kkrow"><p class="note">수량 칸을 고치면 파렛트와 적재 합계가 바로 다시 계산됩니다. 시각과 차량도 표에서 바로 바꿀 수 있습니다.</p><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>
     ${S.formView?formViewHTML(P):`<div class="dspwrap">${dispatchHTML(P,true)}</div>`}`}
     <p class="sflegend">표시: <i style="background:linear-gradient(225deg,#1A73E8 0 7px,#fff 7px);border:1px solid #ccc"></i>직접 수정한 칸(파란 숫자, 아래 줄은 자동 계산값) <i style="background:#FFFF00"></i>짜투리 파렛트 <i style="box-shadow:inset 0 0 0 3px #F5B800"></i>안전재고 미달(다음 차가 약 1시간 늦으면 결품) <i style="box-shadow:inset 0 0 0 3px #D93025"></i>결품 예상 · 칸에 마우스를 올리면 이유가 나옵니다 · 카톡 이미지에는 표시 안 됨</p>
     ${S.cmpView?"":cardHTML(P)}
@@ -3706,6 +3720,12 @@ async function xlFormHTML(ab,name){
   const ws=XLSX.read(ab.slice(0),{type:"array",cellDates:true,cellStyles:true}).Sheets[name]; if(!ws||!ws["!ref"]) return "";
   const R=XLSX.utils.decode_range(ws["!ref"]); let lr=0, lc=0;
   for(let r=R.s.r;r<=R.e.r;r++) for(let c=R.s.c;c<=R.e.c;c++){ const x=ws[XLSX.utils.encode_cell({r,c})]; if(x&&x.v!=null&&x.v!==""){ if(r>lr) lr=r; if(c>lc) lc=c; } }
+  { // (12/8) 합계 줄 밑 PLT 줄까지만 보여 줌 (그 아래 보조표는 생략)
+    const txt=(r,c)=>{ const x=ws[XLSX.utils.encode_cell({r,c})]; return x&&typeof x.v==="string"?x.v.replace(/\s+/g,""):""; };
+    let sumR=-1; for(let r=R.s.r;r<=lr&&sumR<0;r++) for(let c=R.s.c;c<=Math.min(2,R.e.c);c++) if(txt(r,c)==="합계"){ sumR=r; break; }   // 맨 왼쪽(A~C열)의 '합 계' 줄
+    if(sumR>=0){ let pltR=-1; for(let r=sumR+1;r<=Math.min(lr,sumR+6)&&pltR<0;r++) for(let c=R.s.c;c<=lc;c++) if(/^PLT$/i.test(txt(r,c))){ pltR=r; break; }
+      let cut=pltR; if(cut<0){ cut=sumR; const full=r=>{ for(let c=R.s.c;c<=lc;c++){ const x=ws[XLSX.utils.encode_cell({r,c})]; if(x&&x.v!=null&&x.v!=="") return true; } return false; }; while(cut<Math.min(lr,sumR+5)&&full(cut+1)) cut++; }   // PLT 줄이 없으면(3공장) 합계 묶음(계획·납품·재고)까지
+      if(cut<lr){ lr=cut; lc=0; for(let r=R.s.r;r<=lr;r++) for(let c=R.s.c;c<=R.e.c;c++){ const x=ws[XLSX.utils.encode_cell({r,c})]; if(x&&x.v!=null&&x.v!==""&&c>lc) lc=c; } } } }
   const mg=(ws["!merges"]||[]).filter(m=>m.s.r<=lr&&m.s.c<=lc); mg.forEach(m=>{ if(m.e.c>lc) lc=Math.min(m.e.c,lc+3); });
   const cols=ws["!cols"]||[], rows=ws["!rows"]||[]; const hidC=c=>!!(cols[c]&&cols[c].hidden), hidR=r=>!!(rows[r]&&rows[r].hidden);
   const skip=new Set(), span=new Map(); mg.forEach(m=>{ let rs=0,cs=0; for(let r=m.s.r;r<=m.e.r;r++) if(!hidR(r)) rs++; for(let c=m.s.c;c<=m.e.c;c++) if(!hidC(c)) cs++;
@@ -3727,17 +3747,43 @@ async function xlFormHTML(ab,name){
       const b0=bdr(r,c), er=sp?sp.m.e.r:r, ec=sp?sp.m.e.c:c, bR=bdr(r,ec), bB=bdr(er,c);
       const L=b0.left||(c>0?bdr(r,c-1).right:null), T=b0.top||(r>0?bdr(r-1,c).bottom:null); if(L) css.push("border-left:"+L); if(T) css.push("border-top:"+T);
       if(bR.right) css.push("border-right:"+bR.right); if(bB.bottom) css.push("border-bottom:"+bB.bottom);
-      h+=`<td${sp?`${sp.rs>1?` rowspan="${sp.rs}"`:""}${sp.cs>1?` colspan="${sp.cs}"`:""}`:""} style="${css.join(";")}">${esc(String(t))}</td>`; }
+      h+=`<td data-r="${ref}"${sp?`${sp.rs>1?` rowspan="${sp.rs}"`:""}${sp.cs>1?` colspan="${sp.cs}"`:""}`:""} style="${css.join(";")}">${esc(String(t))}</td>`; }
     h+="</tr>"; }
   return h+"</table>"; }
 const FORMC=new Map();
 function formSig(P,ac){ const pd=P.dests.find(x=>x.key===ac.d.key); return [APP_VER,dayKey(P.date),ac.d.key,P.manualOn?1:0,pd?JSON.stringify(pd.rows.map(r=>[r.alc,r.qty]))+JSON.stringify(pd.trips.map(t=>t.veh)):"",ac.A&&ac.A.uid||""].join("|"); }
-async function fillForms(){ const P=S.plan; if(!P||!S.formView||S.view!=="plan") return; const hosts=[...document.querySelectorAll("[data-pform]")];
+async function fillForms(){ const P=S.plan; if(!P||!S.formView||S.view!=="plan") return; if(S.cmpView){ await fillFormCmp(P); return; } const hosts=[...document.querySelectorAll("[data-pform]")];
   for(const el of hosts){ const ac=(P.alcCalc||[]).find(a=>String(a.dI)===el.dataset.pform); if(!ac) continue; const sig=formSig(P,ac); if(el.dataset.sig===sig) continue;
     let html=FORMC.get(sig); if(html==null){ try{ const r=await buildPlanXlsx(P,ac); const T=planTplFor(ac); const tA=r&&parseAlcBook(parseBook(T.buf.slice(0)));
         html=r?await xlFormHTML(r.ab,tA&&tA.tpl?tA.tpl.sheet:"납품계획"):""; }catch(e){ console.warn("form",e); html=`<p class="note">양식을 그리지 못했습니다: ${esc(String(e&&e.message||e))}</p>`; }
       FORMC.set(sig,html); if(FORMC.size>40) FORMC.delete(FORMC.keys().next().value); }
     if(S.plan!==P||!document.body.contains(el)) return; el.innerHTML=html||`<p class="note">이 납품처는 납품계획 양식(관리자 파일)이 없어 표로만 볼 수 있습니다.</p>`; el.dataset.sig=sig; } }
+/* (12/8) 납품계획 양식으로 관리자 배차와 비교: 위 프로그램(엑셀 받기와 같은 파일), 아래 관리자가 올린 원본 파일(가로 스크롤 같이 움직임), 차수 수량이 다른 칸은 빨간 테두리 */
+function progView(P){ if(!P.manualOn) return P;   // 관리자 배차로 보는 중이면 프로그램 계산값으로 바꾼 사본
+  return Object.assign({},P,{manualOn:false,edited:false,dests:P.dests.map(pd=>{ const ac=(P.alcCalc||[]).find(a=>a.d.key===pd.key); if(!ac||!ac.items) return pd;
+    return Object.assign({},pd,{manualOn:false,rows:pd.rows.map((r,k)=>{ const it=ac.items.find(i=>i.alc===r.alc)||ac.items[k]; return Object.assign({},r,{qty:it?(it.t||[]).slice():r.qty}); })}); })}); }
+function formCmpHTML(P){ const acs=cmpAcs(P).filter(ac=>ac.A.tpl&&ac.A.buf);
+  if(!acs.length) return `<p class="note">이 날짜에 관리자 납품계획 파일이 올라온 납품처가 없습니다.</p>`;
+  const pb=P.manualOn?"프로그램 계산":P.edited?"프로그램 배차(수정됨)":"프로그램 배차";
+  return `<p class="note" style="margin:0">위 <b class="fp" style="color:#1A73E8">${pb}</b>(납품계획 엑셀 받기와 같은 파일) · 아래 <b style="color:#C5221F">관리자가 올린 납품계획 원본</b> · 차수 수량이 다른 칸은 <b style="color:#D93025">빨간 테두리</b> (칸에 마우스를 올리면 양쪽 수량)</p>`+
+    acs.map(ac=>`<section class="pform"><h3>${esc(String(ac.d.short||ac.d.key||ac.d.name).replace(/\n/g," "))} <small class="note" data-fcsum="${ac.dI}"></small></h3><div class="fcmp">
+      <div><h4 class="fp">프로그램</h4><div class="xlform" data-pcmp="${ac.dI}" data-side="p"><p class="note">양식 만드는 중…</p></div></div>
+      <div><h4 class="fm">관리자</h4><div class="xlform" data-pcmp="${ac.dI}" data-side="m"><p class="note">양식 만드는 중…</p></div></div></div></section>`).join(""); }
+function formCmpDiffs(P,ac){ const D=cmpData(P,ac); const A=ac.A, tp=A.tpl, out=[]; let cell=0;
+  D.codes.forEach(c=>{ const m=A.manual[c]; D.cols.forEach(col=>{ const a=D.pVal(c,col), b=D.mVal(c,col); if(a||b) cell++; if(a===b||!m) return;
+    const cc=col.nx?tp.cols.nx:tp.cols.trips[col.i]; if(cc==null||cc<0) return; out.push({ref:XLSX.utils.encode_cell({r:m.r,c:cc}),code:c,lab:col.nx?"명일 1차":`${col.i+1}차`,a,b}); }); });
+  return {diffs:out,cell}; }
+async function fillFormCmp(P){ const hosts=[...document.querySelectorAll("[data-pcmp]")]; const PV=progView(P);
+  for(const el of hosts){ const ac=(P.alcCalc||[]).find(a=>String(a.dI)===el.dataset.pcmp); if(!ac) continue; const side=el.dataset.side;
+    const sig=side==="m"?["m",APP_VER,ac.A.uid||"",ac.d.key].join("|"):"c"+formSig(PV,ac); if(el.dataset.sig===sig) continue;
+    let html=FORMC.get(sig); if(html==null){ try{ if(side==="m") html=await xlFormHTML(ac.A.buf.slice(0),ac.A.tpl.sheet||"납품계획");
+        else { const r=await buildPlanXlsx(PV,ac); const T=planTplFor(ac); const tA=r&&parseAlcBook(parseBook(T.buf.slice(0))); html=r?await xlFormHTML(r.ab,tA&&tA.tpl?tA.tpl.sheet:"납품계획"):""; } }
+      catch(e){ console.warn("formcmp",e); html=`<p class="note">양식을 그리지 못했습니다: ${esc(String(e&&e.message||e))}</p>`; }
+      FORMC.set(sig,html); if(FORMC.size>40) FORMC.delete(FORMC.keys().next().value); }
+    if(S.plan!==P||!document.body.contains(el)) return; el.innerHTML=html||`<p class="note">양식이 없습니다.</p>`; el.dataset.sig=sig;
+    try{ const {diffs,cell}=formCmpDiffs(P,ac); diffs.forEach(x=>{ const td=el.querySelector(`td[data-r="${x.ref}"]`); if(!td) return; td.classList.add("xdiff"); td.title=`${x.code} ${x.lab}: 프로그램 ${x.a} · 관리자 ${x.b}`; });
+      const box=el.closest(".fcmp"); if(box&&!box.dataset.sync){ box.dataset.sync="1"; box.addEventListener("scroll",e=>{ const t=e.target; if(!t.classList||!t.classList.contains("xlform")) return; box.querySelectorAll(".xlform").forEach(o=>{ if(o!==t&&o.scrollLeft!==t.scrollLeft) o.scrollLeft=t.scrollLeft; }); },true); }
+      const sm=document.querySelector(`[data-fcsum="${ac.dI}"]`); if(sm) sm.textContent=cell?`수량 칸 ${cell}개 중 ${cell-diffs.length}개 같음 (${Math.round((cell-diffs.length)/cell*100)}%) · 다른 칸 ${diffs.length}개`:""; }catch(e){ console.warn("fcdiff",e); } } }
 function formViewHTML(P){ const L=(P.alcCalc||[]).filter(ac=>planTplFor(ac)); const basis=P.manualOn?"관리자 배차 기준":P.edited?"프로그램 배차(수정됨) 기준":"프로그램 배차 기준";
   if(!L.length) return `<p class="note">납품계획 양식으로 볼 수 있는 납품처가 없습니다 (그날 납품계획 파일을 올리면 볼 수 있습니다).</p>`;
   return `<p class="note" style="margin:0">'납품계획 엑셀 받기'와 같은 양식입니다 · <b style="color:#D93025">${basis}</b> · 수량을 고치려면 "배차표로 보기"에서 고치세요.</p>`+L.map(ac=>`<section class="pform"><h3>${esc(String(ac.d.short||ac.d.key||ac.d.name).replace(/\n/g," "))} <small class="note">${basis}</small></h3><div class="xlform" data-pform="${ac.dI}"><p class="note">양식 만드는 중…</p></div></section>`).join(""); }
@@ -4325,7 +4371,7 @@ async function authBoot(){
   if(!AUTH.me) showGate(); else { hideGate(); }
   renderWho();
   if(USE_API){ if(AUTH.me&&!AUTH.me.token) AUTH.me=null;
-    try{ const st=await api("status",{}); AUTH.hasUsers=!!st.hasUsers; AUTH.srvErr=false; }catch(e){ console.error(e); AUTH.srvErr=true; AUTH.hasUsers=true; }
+    if(!AUTH.me){ try{ const st=await api("status",{}); AUTH.hasUsers=!!st.hasUsers; AUTH.srvErr=false; }catch(e){ console.error(e); AUTH.srvErr=true; AUTH.hasUsers=true; } } else { AUTH.hasUsers=true; AUTH.srvErr=false; }   // (12/8 속도) 로그인돼 있으면 서버 확인을 한 번만
     if(AUTH.me&&!AUTH.srvErr){ try{ const j=await api("me",{}); if(j.ok){ AUTH.me.role=j.role; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} } else { AUTH.me=null; SRV.token=null; try{ localStorage.removeItem("dispatch.login"); }catch(e){} } }catch(e){ console.error(e); } }
     AUTH.ready=true; if(!AUTH.me) showGate(); else { hideGate(); renderWho(); }
     return !!AUTH.me; }
@@ -4346,12 +4392,13 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-08d";
+const APP_VER="2026-12-08e";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
+    SRV.listP=api("listFiles",{}).catch(e=>{ throw e; }); SRV.listP.catch(()=>{});   // (12/8 속도) 파일 목록은 규칙·배차와 동시에 받음
     try{ const r=await srvPullStates(); let again=false; try{ again=!!sessionStorage.getItem("dispatch.reloaded"); }catch(e){}
       if(r.rulesChanged&&!again){ try{ sessionStorage.setItem("dispatch.reloaded","1"); }catch(e){} location.reload(); return; }
       const sv=r.states["dispatch.rules"]; if(!sv||sv.value!==JSON.stringify(RULES)){ if(srvCanWrite()) saveRules(); else LS.set("dispatch.rules",JSON.stringify(RULES)); }   // 처음이거나 새 버전 규칙 보정 → 서버에 올림
@@ -4360,8 +4407,14 @@ async function loadData(){
     S.uploads=[]; S.alc={}; startPoll(); }
   if(typeof XLSX==="undefined"){ document.getElementById("main").innerHTML=`<div class="wrap empty"><div class="drop"><h2>엑셀 처리 모듈을 불러오지 못했습니다</h2><p>인터넷 연결을 확인한 뒤 새로고침해 주세요.</p></div></div>`; return; }
   S.persisted = await DB.open();
+  const alccP=(ALCC.db?Promise.resolve():ALCC.open()).then(()=>ALCC.all());
   S.uploads = (await DB.all()).sort((a,b)=>b.at-a.at);
-  for(const u of S.uploads.filter(u=>u.kind==="alc").reverse()){ try{ const a=parseAlcBook(parseBook(u.buf)); if(a&&a.date){ const dest=alcDestFor(a,u.name); if(dest) S.alc[alcKey(dest.key,a.date)]=Object.assign(a,{at:u.at,uid:u.id,buf:u.buf,destKey:dest.key}); } }catch(e){ console.error(e); } }
+  if(!ALCC.ver){ let h=0; const src="alcp1|"+parseAlcBook+parseBook+buildGrid; for(let i=0;i<src.length;i++) h=(h*31+src.charCodeAt(i))|0; ALCC.ver=String(h); }
+  const alcc=await alccP; const alcNew=[]; const upIds=new Set(S.uploads.map(u=>String(u.id))); alcc.forEach((x,id)=>{ if(!upIds.has(id)) ALCC.del(id); });
+  for(const u of S.uploads.filter(u=>u.kind==="alc").reverse()){ try{ const c=alcc.get(String(u.id)); let a=c&&c.v===ALCC.ver?c.a:null;
+      if(!a&&u.buf){ a=parseAlcBook(parseBook(u.buf)); if(a) alcNew.push([u.id,a]); }
+      if(a&&a.date){ const dest=alcDestFor(a,u.name); if(dest) S.alc[alcKey(dest.key,a.date)]=Object.assign(a,{at:u.at,uid:u.id,buf:u.buf,destKey:dest.key}); } }catch(e){ console.error(e); } }
+  if(alcNew.length) await ALCC.putMany(alcNew);   // 한 번에 저장(새로 읽은 파일만)
   try{ diffLoadAll(); }catch(e){ console.error(e); }
   const stockUps=S.uploads.filter(u=>u.kind!=="alc"&&u.kind!=="diff");
   const want=LS.get("dispatch.active"); const rec=stockUps.find(u=>u.id===want&&u.buf)||stockUps.find(u=>u.buf);
