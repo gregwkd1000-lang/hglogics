@@ -1960,7 +1960,7 @@ let rsT; window.addEventListener("resize",()=>{ clearTimeout(rsT); rsT=setTimeou
    자동 배차
    ===================================================================== */
 const DEFAULT_RULES = {
-  ver:42,
+  ver:43,
   kakao:{head:"강호, 진우, 에프유, 에프유 RG3, 1공장, 정명, 3공장",body:"강호, 1공장, 진우, 정명, 3공장, 에프유, 에프유 RG3",extra:"1공장"},
   vehicles:[
     {no:"5516",driver:"박무성",ton:"5톤",cap:12,color:"#FFFF00"},
@@ -1972,7 +1972,7 @@ const DEFAULT_RULES = {
     {name:"강호산업\n(1공장)",key:"강호",short:"강호",order:"pn",method:"alc",alcMode:"front",mergeLast:1,askPal:1,firstLightN:240,cover1:5,nextSlots:1.5,nextBuf:3,weekendAvg:true,fillTrucks:true,fillTo:23,fillMinItems:3,prefill:false,spareHabit:0.8,spareHabitMin:20,
       parts:[["Y01","36600-2BEA0"],["Y02","36600-2BEA1"],["Y03","36600-2BEB0"],["Y04","36600-2BEC0"],["Y05","36600-2BED0"],["Y06","36600-2BEE0"],["Y07","36600-2BEB1"],["Y08","36600-2BEE1"],["Y09","36600-2BEC1"],["Y10","36600-2BEB2"],["Y11","36600-2BEB3"],["Y12","36600-2BEF0"],["Y13","36600-2BEF1"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:00",veh:"5516",alt:"3252",cover:5},{label:"2차",time:"16:00",veh:"5516",alt:"2446",cover:99},{label:"3차",time:"21:00",veh:"5516",alt:"2446",cover:99,spare:true}]},
-    {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:3,smallKeep:1,cover1:5,nextSlots:1.75,nextBuf:4,weekendAvg:true,clearIdle:false,
+    {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:3,smallKeep:1,cover1:5,nextSlots:1.75,nextBuf:4,weekendAvg:true,clearIdle:false,noBufIdle:true,
       parts:[["K01","36600-3DAW0"],["K03","36600-3DBW0"],["K04","36600-3DCW0"],["K05","36600-3DEW0"],["K07","36600-3DBW1"],["K08","36600-2UNW0"],["K09","36600-2UNX0"],["K11","36600-2UNY0"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:30",veh:"5451",cover:5},{label:"2차",time:"17:00",veh:"3252",cover:99}]},
     {name:"정명산업",key:"정명",short:"정명",order:"pn",method:"alc",alcMode:"deadline",maxPal:8,fillFirst:false,nextSlots:1.5,nextBuf:8,weekendAvg:true,evenSpread:true,evenLate:true,oneTripMax:8,
@@ -2080,6 +2080,7 @@ const TIME_FIX={"강호|1차":["9:30","09:00"],"에프유|5차":["18시 30분","
 if(RULES.ver<41){ RULES.dests.forEach(d=>(d.trips||[]).forEach(t=>{ const f=TIME_FIX[d.key+"|"+t.label]; if(f&&t.time===f[0]) t.time=f[1]; })); RULES.ver=41; saveRules(); }
 // 12/8 강호 최근 3차 습관 (46일 칸 48.5→48.7%, 차수 횟수 32→37/43일, 12/7 4/11→9/11칸)
 if(RULES.ver<42){ RULES.dests.forEach(d=>{ if(d.key==="강호"&&d.spareHabit==null){ d.spareHabit=0.8; d.spareHabitMin=20; } }); RULES.ver=42; saveRules(); }
+if(RULES.ver<43){ RULES.dests.forEach(d=>{ if(d.key==="진우"&&d.noBufIdle==null) d.noBufIdle=true; }); RULES.ver=43; saveRules(); }
 const dayKey = d => d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
 const fmtTitleDate = d => `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${"일월화수목금토"[d.getDay()]}요일`;
 const vehOf = no => RULES.vehicles.find(v=>v.no===String(no));
@@ -2329,7 +2330,7 @@ function alcItems(d,A,M,Di,trips,ns){
     const nb=Number(d.nextBuf)||0; const active=(a.Dt+a.D1t)>0;   // 오늘·내일 생산이 없으면 여유분 안 붙임 (진우 K04: PBS 1대만 남은 날 관리자 0)
     let tmr; if(a.D1t>0) tmr=Math.min(frac(a.D1,ns)+nb,a.D1t);   // 내일 아침분은 내일 하루 생산량을 넘지 않음 (11/23 진우 K04: 내일 1대 → 관리자 0, 44일 진우·정명 일치 상승)
     else if(dayZero&&d.weekendAvg){ const act=a.D.filter(x=>x>0); tmr=(act.length?a.Dt/act.length:0)*ns+(active?nb:0); }
-    else tmr=active?nb:0;
+    else tmr=active&&!(d.noBufIdle&&!dayZero&&a.D1t<=0)?nb:0;   // (12/9) noBufIdle: 내일 다른 품번은 생산하는데 이 품번만 내일 생산이 없으면 여유분 안 붙임 — 진우만 (43일 진우 61.4→62.5%, 정명·3공장은 떨어져서 끔)
     let dayEnd=c+tmr; if(d.endMinPal&&a.D1t>0) dayEnd=Math.max(dayEnd,c+Number(d.endMinPal)*u);   // 내일 생산이 있으면 하루 끝에 최소 용기 몇 개는 남김 (에프유 E61 11/24)
     return {pn:p.pn,alc:p.alc,hl:!!p.hl,unit:u,maxKeep:Number(p.maxKeep)||null,a,N,nSrc,H:N==null||p.stop?0:H,hSrc:p.stop?"단종 · 출고 보류 (배차 규칙에서 해제)":N==null?"고객 재고 없음 → 배차 제외":hSrc,noStock:N==null,stop:!!p.stop,Iprev,Kprev,man,cum,dayEnd,t:trips.map(()=>0),
       active:(a.pbs+a.Dt+a.D1t)>0||(!ALC_ONLY&&man&&(man.t.some(x=>x>0)||man.nx>0))};
@@ -4483,7 +4484,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09i";
+const APP_VER="2026-12-09j";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
