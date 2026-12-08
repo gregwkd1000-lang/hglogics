@@ -1913,7 +1913,7 @@ let rsT; window.addEventListener("resize",()=>{ clearTimeout(rsT); rsT=setTimeou
    자동 배차
    ===================================================================== */
 const DEFAULT_RULES = {
-  ver:41,
+  ver:42,
   kakao:{head:"강호, 진우, 에프유, 에프유 RG3, 1공장, 정명, 3공장",body:"강호, 1공장, 진우, 정명, 3공장, 에프유, 에프유 RG3",extra:"1공장"},
   vehicles:[
     {no:"5516",driver:"박무성",ton:"5톤",cap:12,color:"#FFFF00"},
@@ -1922,7 +1922,7 @@ const DEFAULT_RULES = {
     {no:"2446",driver:"배경욱",ton:"5톤",cap:12,color:"#92D050"}
   ],
   dests:[
-    {name:"강호산업\n(1공장)",key:"강호",short:"강호",order:"pn",method:"alc",alcMode:"front",mergeLast:1,askPal:1,firstLightN:240,cover1:5,nextSlots:1.5,nextBuf:3,weekendAvg:true,fillTrucks:true,fillTo:23,fillMinItems:3,prefill:false,
+    {name:"강호산업\n(1공장)",key:"강호",short:"강호",order:"pn",method:"alc",alcMode:"front",mergeLast:1,askPal:1,firstLightN:240,cover1:5,nextSlots:1.5,nextBuf:3,weekendAvg:true,fillTrucks:true,fillTo:23,fillMinItems:3,prefill:false,spareHabit:0.8,spareHabitMin:20,
       parts:[["Y01","36600-2BEA0"],["Y02","36600-2BEA1"],["Y03","36600-2BEB0"],["Y04","36600-2BEC0"],["Y05","36600-2BED0"],["Y06","36600-2BEE0"],["Y07","36600-2BEB1"],["Y08","36600-2BEE1"],["Y09","36600-2BEC1"],["Y10","36600-2BEB2"],["Y11","36600-2BEB3"],["Y12","36600-2BEF0"],["Y13","36600-2BEF1"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:00",veh:"5516",alt:"3252",cover:5},{label:"2차",time:"16:00",veh:"5516",alt:"2446",cover:99},{label:"3차",time:"21:00",veh:"5516",alt:"2446",cover:99,spare:true}]},
     {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:3,smallKeep:1,cover1:5,nextSlots:1.75,nextBuf:4,weekendAvg:true,clearIdle:false,
@@ -2031,6 +2031,8 @@ if(RULES.ver<40){ RULES.dests.forEach(d=>{ if(d.key==="에프유"&&Number(d.next
 // 12/2: 납품 시각을 관리자 납품계획 파일(10/1~12/2 내내 같음)과 맞춤 — 강호 1차 9:30→09:00, 에프유 5차 18시 30분→19시 30분, 6차 20시 30분→21시 (에프유 일치율 54.4→55.1%, 강호 그대로)
 const TIME_FIX={"강호|1차":["9:30","09:00"],"에프유|5차":["18시 30분","19시 30분"],"에프유|6차":["20시 30분","21시"]};
 if(RULES.ver<41){ RULES.dests.forEach(d=>(d.trips||[]).forEach(t=>{ const f=TIME_FIX[d.key+"|"+t.label]; if(f&&t.time===f[0]) t.time=f[1]; })); RULES.ver=41; saveRules(); }
+// 12/8 강호 최근 3차 습관 (46일 칸 48.5→48.7%, 차수 횟수 32→37/43일, 12/7 4/11→9/11칸)
+if(RULES.ver<42){ RULES.dests.forEach(d=>{ if(d.key==="강호"&&d.spareHabit==null){ d.spareHabit=0.8; d.spareHabitMin=20; } }); RULES.ver=42; saveRules(); }
 const dayKey = d => d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
 const fmtTitleDate = d => `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${"일월화수목금토"[d.getDay()]}요일`;
 const vehOf = no => RULES.vehicles.find(v=>v.no===String(no));
@@ -2323,6 +2325,8 @@ function allocFront(d,items,trips,ns){
     const regCap=today.slice(0,reg).reduce((s,ti)=>s+capOf(ti),0); let nUse=reg;
     // 1파렛트 정도 넘치는 건 2번에 나눠 실음(관리자 10/3·10/17: 25파렛트 → 12/13)
     if(d.evenSpare!==false&&totP>regCap+(d.overTrim??2)&&today.length>reg){ nUse=reg; let cap=regCap; while(totP>cap&&nUse<today.length){ cap+=capOf(today[nUse]); nUse++; } reg=nUse; }
+    // 최근 관리자가 3차(예비)를 거의 매일 쓰면(11/30~12/7 매일 3회, 24~34파렛트) 정규 자리 안이어도 3차까지 고르게 (12/7 관리자 23~24파렛트 9/8/7)
+    else if(d.spareHabit&&today.length>reg&&(trips.spareHabit??0)>=Number(d.spareHabit)&&totP>=(Number(d.spareHabitMin)||0)){ nUse=reg+1; reg=nUse; trips.habitSpare=true; }
     const tgt1=Math.max(items.reduce((s,i)=>s+i.P1,0),Math.min(capOf(t0),Math.floor(totP/reg)));
     if(light){ /* 1차는 최소량 그대로 */ }
     else if(d.firstPlusOne!==false){
@@ -2633,7 +2637,7 @@ function prevAlcFor(key,date){ if(!(date instanceof Date)) return null; let best
   const gk=new Set(alcGroup(RULES.dests.find(x=>x.key===key)||{key}).map(x=>x.key).concat([key])); Object.values(S.alc).forEach(a=>{ if(a&&gk.has(a.destKey)&&a.date instanceof Date&&a.date<date&&(date-a.date)<=3.5*864e5&&dayKey(a.date)!==dayKey(date)&&gapOnlySundays(a.date,date)&&(!best||a.date>best.date)) best=a; }); return best; }
 /* 관리자가 최근(앞 날짜 최대 5개 · 14일 안) 예비 차수(에프유 6차)를 쓴 비율. 관리자 파일이 없으면 null
    에프유: 10/1~11/11 매일 6차 → 11/12부터 5회(36~39파렛트도 5대) — 고정 기준 대신 최근 습관을 따름 */
-function recentSpareUse(d,date){ if(ALC_ONLY||!(date instanceof Date)) return null; const sk=d.trips.map((t,i)=>t.next?-1:i).filter(i=>i>=0).findIndex(i=>d.trips[i].spare); if(sk<0) return null;
+function recentSpareUse(d,date,force){ if((ALC_ONLY&&!force)||!(date instanceof Date)) return null; const sk=d.trips.map((t,i)=>t.next?-1:i).filter(i=>i>=0).findIndex(i=>d.trips[i].spare); if(sk<0) return null;
   const L=Object.values(S.alc).filter(a=>a&&a.destKey===d.key&&a.manual&&a.date instanceof Date&&a.date<date&&(date-a.date)<=14*864e5&&dayKey(a.date)!==dayKey(date)).sort((a,b)=>b.date-a.date).slice(0,5);
   if(L.length<3) return null; return L.filter(a=>Object.values(a.manual).some(m=>(m.t||[])[sk]>0)).length/L.length; }
 // 전날 파일의 명일 1차 = 다음 생산일 1차: 사이에 일요일만 있어야 함 (금요일 파일의 명일 1차는 토요일 것 → 월요일에 쓰면 안 됨)
@@ -2673,6 +2677,7 @@ function alcPlan(d,A,M,Di){
   // 전날 파일: 바로 앞 날짜에 없으면(일요일 등) 3일 안에서 가장 가까운 앞 날짜 파일 (월요일 1차 = 토요일 명일 1차)
   const prev=ALC_ONLY?progPrevA(d,M,Di):prevAlcFor(d.key,M.cust.dates[Di]);
   if(d.spareAuto) trips.spareRecent=recentSpareUse(d,M.cust.dates[Di]);
+  if(d.spareHabit) trips.spareHabit=recentSpareUse(d,M.cust.dates[Di],true);   // 강호: 최근 관리자 납품계획(14일 안 최대 5개)에서 3차 쓴 날 비율 — 차수 수만 학습, 수량은 ALC로 계산
   (mode==="deadline"?allocDeadline:allocFront)(d,items,trips,ns,prev);
   storagePass(d,items,trips);
   prefillPass(d,items,trips,mode);
@@ -3769,6 +3774,7 @@ function rulesDestForm(d,i){
       ${numf("firstLightN","고객 재고가 많은 날 1차 최소만 (합계 개)","그날 고객사 재고 합이 이 개수 이상이면 1차는 버틸 만큼만 싣고 나머지는 뒤 차로 · 비우면 안 씀 (강호 240: 평소 200~210개)",d.firstLightN,"",'min="0"')}
       ${numf("firstTol","1차 모자람 허용 (개)","1차가 시업 전에 도착하는 곳: 1차 마감 때 이 개수까지 모자라도 더 안 실음 · 비우면 안 씀 (에프유 3)",d.firstTol,"",'min="0"')}
       ${numf("mergeLast","마지막 차 합치기 (파렛트 이하)","마지막 차수에 이만큼 이하만 남으면 차를 안 띄우고 앞 차에 얹음 (기사 요청 한도까지) · 강호 1 → 25파렛트면 2회",d.mergeLast,"0",'min="0" step="0.5"')}
+      ${d.alcMode==="front"?numf("spareHabit","최근 3차 습관 (비율)","최근 관리자 납품계획(14일 안 최대 5개) 중 3차를 쓴 날 비율이 이 값 이상이면 정규 자리 안이어도 3차까지 고르게 나눔 · 강호 0.8 (12/7 관리자 24파렛트 9/8/7) · 0이면 끔",d.spareHabit,"0",'min="0" max="1" step="0.1"')+numf("spareHabitMin","3차 습관 최소 파렛트","하루 합계가 이 파렛트 이상일 때만 습관으로 3차 (강호 20 · 11/3·11/4 18~19파렛트는 2회)",d.spareHabitMin,"0",'min="0" step="1"'):""}
       ${numf("askPal","기사 요청 시 추가 파렛트","한도를 넘어도 기사님께 부탁하면 되는 수 · 경고 대신 참고 (에프유 1 → 9파렛트)",d.askPal,"0",'min="0"')}
       ${numf("safetyT","안전재고 (T)","다음 차가 이만큼 늦어도 버티는지 · 1T≈2시간",d.safetyT,"0.5",'min="0" step="0.25"')}
     </div><div class="rchks">${chk("showEmpty","배차 없는 차수도 표에 보이기",d.showEmpty)}</div>`);
@@ -3858,7 +3864,7 @@ document.addEventListener("change",e=>{
   const el=e.target;
   if(el.dataset.r){ const v = el.type==="checkbox"?el.checked : el.type==="number"? (el.value===""?"":Number(el.value)) : el.value; setPath(el.dataset.r,v);
     // 규칙의 목표·사용량이 바뀌면 수량을 다시 계산
-    if(/\.(target|usage|method|cover1|nextSlots|nextCover|alcMode|fillFirst|levelAll|evenSpread|clearRest|prefill|smallTrip|fillAfter|nextRoundDown|keepBuffer|spare|cover|alc|pn|maxPal|cap|showEmpty|fillTrucks|alcSrc|alcTag|jitT|smallTh|smallKeep|balance|balanceOn|firstPlusOne|oneBefore|stop|maxKeep|scarceDown|mergeLast|askPal|firstTol|firstLightN|spareAuto|evenLate)$/.test(el.dataset.r)){ clearPlans(); }
+    if(/\.(target|usage|method|cover1|nextSlots|nextCover|alcMode|fillFirst|levelAll|evenSpread|clearRest|prefill|smallTrip|fillAfter|nextRoundDown|keepBuffer|spare|cover|alc|pn|maxPal|cap|showEmpty|fillTrucks|alcSrc|alcTag|jitT|smallTh|smallKeep|balance|balanceOn|firstPlusOne|oneBefore|stop|maxKeep|scarceDown|mergeLast|spareHabit|spareHabitMin|askPal|firstTol|firstLightN|spareAuto|evenLate)$/.test(el.dataset.r)){ clearPlans(); }
     rulesChanged(); if(S.view==="plan") render(); else if(/\.(t\.\d+\.veh|order|name|method|alcMode)$|^v\./.test(el.dataset.r)) render(); return; }
   if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); S.plan.edited=true; savePlan(); logEdit(d,r,t); render(); return; }
   if(el.dataset.why && S.plan){ const [d,r,t]=el.dataset.why.split(".").map(Number); const row=S.plan.dests[d].rows[r]; row.why=row.why||{}; row.why[t]=el.value; savePlan(); logEdit(d,r,t); render(); return; }
@@ -4254,7 +4260,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-08b";
+const APP_VER="2026-12-08c";
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
