@@ -1688,7 +1688,7 @@ function renderHist(m){
       <button class="btn sm ghost" data-hnone ${S.histSel.size?"":"disabled"}>선택 해제</button>
       <button class="btn sm" data-dlsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 받기</button>
       ${delOk?`<button class="btn sm danger" data-delsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 삭제</button>`:""}
-      <span class="note">파일 이름을 눌러도 선택돼요 · Shift 누르고 고르면 사이 파일까지 한 번에 · ${delOk?"선택한 파일만 지웁니다":"🔒 업로드 삭제는 마스터만 할 수 있어요"}</span></div>`:""}
+      <span class="note">파일 이름을 눌러도 선택돼요 · Shift 누르고 고르면 사이 파일까지 한 번에${delOk?" · 선택한 파일만 지웁니다":""}</span></div>`:""}
   <div class="panel hist" style="max-height:none">${groups.length? groups.map(g=>`<div class="hgrp"><div class="hghead"><b>${new Date(g.at).toLocaleString("ko-KR",{dateStyle:"short",timeStyle:"short"})}</b><span class="note">${g.list.length}개${(()=>{ const w=[...new Set(g.list.map(u=>u.by).filter(Boolean))]; return w.length?` · ${esc(w.join(", "))} 업로드`:""; })()}</span><span class="spacer"></span>
       <button class="btn sm ghost" data-gsel="${esc(g.k)}">${g.list.every(u=>S.histSel.has(u.id))?"묶음 해제":"묶음 선택"}</button>${delOk?`<button class="btn sm danger" data-gdel="${esc(g.k)}">이 시각 업로드 ${g.list.length}개 모두 삭제</button>`:""}</div>
       ${g.list.map(row).join("")}</div>`).join("") : `<div class="hrow"><span class="nm" style="color:var(--muted)">저장된 파일이 없습니다.</span></div>`}</div>
@@ -4428,12 +4428,13 @@ function srvExpired(){ if(!AUTH.me) return; AUTH.me=null; SRV.token=null; try{ l
 const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
 const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
 function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
+function lockMsg(){ return AUTH.me&&(AUTH.me.role==="edit"||S.view==="rules")?"배차 규칙은 조회만 가능합니다":"조회 권한은 수정할 수 없습니다"; }
 function applyRoleLocks(){ const sel=lockSel(); document.body.dataset.role=AUTH.me?AUTH.me.role:""; if(!sel) return;
-  document.querySelectorAll("#main "+sel.split(",").join(",#main ")).forEach(el=>{ el.disabled=true; el.classList.add("locked"); el.title=AUTH.me.role==="edit"?"배차 규칙은 마스터만 수정할 수 있습니다":"조회 권한은 수정할 수 없습니다"; });
-  if(S.view==="rules"&&!can("rules")){ const m=document.getElementById("main"); if(m&&!m.querySelector(".rolebar")) m.insertAdjacentHTML("afterbegin",`<div class="wrap"><div class="rolebar">🔒 배차 규칙은 <b>마스터</b>만 수정할 수 있습니다. 지금은 보기만 됩니다.</div></div>`); }
+  document.querySelectorAll("#main "+sel.split(",").join(",#main ")).forEach(el=>{ el.disabled=true; el.classList.add("locked"); el.title=lockMsg(); });
+  if(S.view==="rules"&&!can("rules")){ const m=document.getElementById("main"); if(m&&!m.querySelector(".rolebar")) m.insertAdjacentHTML("afterbegin",`<div class="wrap"><div class="rolebar">🔒 배차 규칙은 조회만 가능합니다.</div></div>`); }
   if(AUTH.me.role==="view"&&S.view==="plan"){ const m=document.getElementById("main"); if(m&&!m.querySelector(".rolebar")) m.insertAdjacentHTML("afterbegin",`<div class="wrap"><div class="rolebar">👁 조회 권한입니다. 배차표를 보고 이미지·문자 복사만 할 수 있습니다.</div></div>`); } }
 ["click","change","input","keydown"].forEach(ev=>document.addEventListener(ev,e=>{ const sel=lockSel(); if(!sel||!e.target||!e.target.closest) return; if(e.target.closest("#gate,#dlgHost .memdlg")) return;
-  const hit=e.target.closest(sel); if(hit&&hit.closest("#main")){ if(ev==="keydown"&&e.key==="Tab") return; e.preventDefault(); e.stopImmediatePropagation(); if(ev==="click") toast(AUTH.me.role==="edit"?"배차 규칙은 마스터만 수정할 수 있습니다":"조회 권한은 수정할 수 없습니다"); } },true));
+  const hit=e.target.closest(sel); if(hit&&hit.closest("#main")){ if(ev==="keydown"&&e.key==="Tab") return; e.preventDefault(); e.stopImmediatePropagation(); if(ev==="click") toast(lockMsg()); } },true));
 ["drop","dragover"].forEach(ev=>document.addEventListener(ev,e=>{ if(AUTH.me&&!can("upload")){ e.preventDefault(); e.stopImmediatePropagation(); if(ev==="drop") toast("조회 권한은 업로드할 수 없습니다"); } },true));
 
 async function authBoot(){
@@ -4463,7 +4464,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09f";
+const APP_VER="2026-12-09g";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
