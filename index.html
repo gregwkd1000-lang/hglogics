@@ -554,7 +554,7 @@ if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(
     //        지난 재고 파일은 이력에서 [불러오기]·[받기]를 누를 때 그 파일만 받음 (목록에는 그대로 보임)
     const isStock=f=>f.kind!=="alc"&&f.kind!=="diff";
     const stocks=list.filter(isStock).sort((a,b)=>(b.at||0)-(a.at||0)); const want=LS.get("dispatch.active");
-    const useStock=stocks.find(f=>String(f.id)===String(want))||stocks[0];
+    const useStock=stocks[0];   // (12/9) 항상 가장 최근에 올린 재고 파일 (예전엔 이 PC가 마지막에 본 파일을 기억해서, 다른 PC가 올린 새 재고 파일 대신 옛 파일로 열림)
     const need=list.filter(f=>!have.has(String(f.id))&&(!isStock(f)||f===useStock)).sort((a,b)=>(b.at||0)-(a.at||0));   // 최근 파일부터
     let done=0, bad=0; const prog=()=>{ if(typeof toast==="function") toast(`공유된 엑셀 받는 중 ${done}/${need.length}${bad?` · 실패 ${bad}`:""} (처음 한 번만 · 다음부터는 이 PC에 저장된 사본으로 바로 열림)`,60000); };
     if(need.length) prog();
@@ -4394,7 +4394,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-08f";
+const APP_VER="2026-12-09a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -4419,7 +4419,9 @@ async function loadData(){
   if(alcNew.length) await ALCC.putMany(alcNew);   // 한 번에 저장(새로 읽은 파일만)
   try{ diffLoadAll(); }catch(e){ console.error(e); }
   const stockUps=S.uploads.filter(u=>u.kind!=="alc"&&u.kind!=="diff");
-  const want=LS.get("dispatch.active"); const rec=stockUps.find(u=>u.id===want&&u.buf)||stockUps.find(u=>u.buf);
+  const want=LS.get("dispatch.active"); const newest=stockUps.find(u=>u.buf||u.lazy);   // (12/9) 열 때·다른 사람이 새 파일을 올렸을 때는 가장 최근 재고 파일로 (지난 파일은 이력에서 [불러오기])
+  const rec=(newest&&newest.buf?newest:null)||stockUps.find(u=>String(u.id)===String(want)&&u.buf)||stockUps.find(u=>u.buf);
+  if(rec&&want&&String(rec.id)!==String(want)&&stockUps.some(u=>String(u.id)===String(want))) setTimeout(()=>toast(`가장 최근 재고 파일로 열었습니다: ${rec.name}${rec.by?` (${rec.by})`:""}`,6000),300);
   if(USE_API) document.getElementById("toastHost").innerHTML="";
   if(rec){ try{ setActive(rec); return; }catch(e){ console.error(e); } }
   render();
