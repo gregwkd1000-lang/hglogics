@@ -841,12 +841,12 @@ function outStatus(P){ const sh=S.book&&S.book.byName["출고 상세"]; if(!sh||
   return {sh,C,auto,manual,last,monthOk}; }
 // 그날 아침(05시) 사내 재고로 되돌리기: 입출고 현 재고는 출고 상세·입고 상세 전체를 반영한 '지금' 재고 → k0 날짜 이후 출고는 다시 더하고 입고는 뺌.
 // 지난 날짜(12/7)를 다음 날 파일로 조회하거나, 출고 확정·손입력으로 그날 출고가 들어가도 배차는 그날 아침 재고로 계산 (12/8 조회 시 12/7 강호 Y01 사내 0 → 12, 확인 필요 20건)
-function whRollMap(k0){ const m=new Map(); const add=(pn,k,q)=>{ const e=m.get(pn)||{o:0,i:0}; e[k]+=q; m.set(pn,e); };
+function whRollMap(k0,k1){ const m=new Map(); const add=(pn,k,q)=>{ const e=m.get(pn)||{o:0,i:0}; e[k]+=q; m.set(pn,e); };
   const dk=v=>v instanceof Date?dayKey(v):null;
   const od=S.book&&S.book.byName["출고 상세"]; const C=od&&outCols(od);
-  if(C) for(let r=C.row+1;r<od.R;r++){ const row=od.raw[r]||[]; const k=dk(row[C.date]); if(k==null||k<k0) continue; const pn=String(row[C.pn]??"").trim(), q=Number(row[C.qty]); if(pn&&isFinite(q)&&q) add(pn,"o",q); }
+  if(C) for(let r=C.row+1;r<od.R;r++){ const row=od.raw[r]||[]; const k=dk(row[C.date]); if(k==null||k<k0||(k1!=null&&k>=k1)) continue; const pn=String(row[C.pn]??"").trim(), q=Number(row[C.qty]); if(pn&&isFinite(q)&&q) add(pn,"o",q); }
   const idt=S.book&&S.book.byName["입고 상세"]; const hi=findHeader(idt,["일자","품번","수량"]);
-  if(hi){ const cD=hi.col("일자"), cP=hi.col("품번"), cQ=hi.col("수량"); for(let r=hi.row+1;r<idt.R;r++){ const row=idt.raw[r]||[]; const k=dk(row[cD]); if(k==null||k<k0) continue; const pn=String(row[cP]??"").trim(), q=Number(row[cQ]); if(pn&&isFinite(q)&&q) add(pn,"i",q); } }
+  if(hi){ const cD=hi.col("일자"), cP=hi.col("품번"), cQ=hi.col("수량"); for(let r=hi.row+1;r<idt.R;r++){ const row=idt.raw[r]||[]; const k=dk(row[cD]); if(k==null||k<k0||(k1!=null&&k>=k1)) continue; const pn=String(row[cP]??"").trim(), q=Number(row[cQ]); if(pn&&isFinite(q)&&q) add(pn,"i",q); } }
   return m; }
 async function outInsert(){ const P=S.plan; if(!P) return; if(!can("upload")){ toast("조회 권한은 넣을 수 없습니다"); return; }
   const st=outStatus(P); if(!st){ toast("올린 재고 파일에 '출고 상세' 탭이 없습니다. 재고 엑셀을 먼저 올려 주세요."); return; }
@@ -2244,7 +2244,7 @@ function alcItems(d,A,M,Di,trips,ns){
     if(m&&m.pn) parts.push({pn:m.pn,alc:code}); else if(a.Dt||a.D1t||a.pbs) unknown.push({code,Dt:a.Dt,D1t:a.D1t,pbs:a.pbs}); });
   const zero={pbs:0,D:Array(10).fill(0),Dt:0,D1:Array(10).fill(0),D1t:0};
   const kD=dayKey(M.cust.dates[Di]); const kP=Di>0&&M.cust.dates[Di-1] instanceof Date?dayKey(M.cust.dates[Di-1]):null;
-  let rbL=Di; while(rbL>0&&M.cust.extra&&M.cust.extra.has(rbL)) rbL--; const rbK=dayKey(M.cust.dates[rbL]); let rbM=null; try{ rbM=whRollMap(rbK); }catch(e){ console.warn("whRoll",e); }
+  let rbL=Di; while(rbL>0&&M.cust.extra&&M.cust.extra.has(rbL)) rbL--; const rbK=dayKey(M.cust.dates[rbL]); let rbM=null, rbMB=null; try{ rbM=whRollMap(rbK); }catch(e){ console.warn("whRoll",e); }
   const items=parts.map(p=>{
     const a=A.rows[p.alc]||zero; const u=M.unit[p.pn]||12; const man=A.manual&&A.manual[p.alc]||null;
     const crow=M.cust.rows.find(r=>r.dest.includes(d.key)&&r.pn===p.pn);
@@ -2262,7 +2262,9 @@ function alcItems(d,A,M,Di,trips,ns){
         // 재고오차 파일: 앞 날짜 다음 날 ~ 이 날짜 사이 일자 줄은 이미 실물에서 빠진(늘어난) 수량 → 그대로 이어서 반영
         let fq=0; for(let t=+dL+864e5;t<=+dD+36e5;t+=864e5) fq+=diffSum(p.pn,new Date(t)); n+=fq;
         N=Math.max(0,Math.round(n)); nSrc=`추정 · ${fmtMD(dL)} 7시 재고${used.length?` ± ${used.join("·")} 출고·생산`:" 그대로"}${fq?` ${fq>0?"+":"−"} 재고오차 파일 ${Math.abs(fq)}`:""} (이 날짜 재고 파일 없음)`; } }
-    let H=null, hSrc=""; if(!ALC_ONLY&&man&&man.H!=null){ H=man.H; hSrc="납품계획 파일(그날 아침)"; } else if(M.mb52.has(p.pn)){ H=M.mb52.get(p.pn); hSrc="MB52 전산 가용"; } else if(M.wh[p.pn]!=null){ H=M.wh[p.pn]; hSrc="입출고 탭 현 재고";
+    let H=null, hSrc=""; if(!ALC_ONLY&&man&&man.H!=null){ H=man.H; hSrc="납품계획 파일(그날 아침)"; } else if(M.mb52.has(p.pn)){ H=M.mb52.get(p.pn); hSrc="MB52 전산 가용";
+      // MB52를 배차 날짜 뒤에 조회했으면(12/8 파일로 12/7 조회) 그 사이 출고·입고를 되돌려 그날 아침 재고로
+      try{ const A0=S.analysis; const mbK=A0&&A0.mb52Date instanceof Date?dayKey(A0.mb52Date):dayKey(new Date())+1; if(mbK>rbK){ const mm=(rbMB||(rbMB=whRollMap(rbK,mbK))).get(p.pn); if(mm&&(mm.o||mm.i)){ H=Math.max(0,H+mm.o-mm.i); hSrc+=` → ${fmtMD(M.cust.dates[rbL])} 아침 기준 (MB52 조회일 전까지 출고 +${mm.o}${mm.i?` · 입고 −${mm.i}`:""})`; } } }catch(e){ console.warn("mbRoll",e); } } else if(M.wh[p.pn]!=null){ H=M.wh[p.pn]; hSrc="입출고 탭 현 재고";
       const rb=rbM&&rbM.get(p.pn); if(rb&&(rb.o||rb.i)){ H=Math.max(0,H+rb.o-rb.i); hSrc+=` → ${fmtMD(M.cust.dates[rbL])} 아침 기준 (${rb.o?`그날 이후 출고 +${rb.o}`:""}${rb.o&&rb.i?" · ":""}${rb.i?`입고 −${rb.i}`:""})`; } }
     // [ALC만으로 납품계획 칸 채우기] 재고 파일보다 뒤 날짜면 사내 재고를 그날 아침으로: 재고 파일 마지막 날 사내 재고 − 그 뒤 납품 + 입고 상세 입고 (관리자 12/2: Y01 84−36=48)
     if(!(!ALC_ONLY&&man&&man.H!=null)&&H!=null&&M.cust.extra&&M.cust.extra.has(Di)){ try{ let L=Di; while(L>0&&M.cust.extra.has(L)) L--; const adj=[];
@@ -2829,12 +2831,14 @@ function loadPlan(Di){
 }
 function planWarnings(plan){
   const M=getModels(); const w=[]; const used={}; const slot={};
+  // 지난 날짜(오늘보다 앞) 배차 기록: 시간이 지나 재고 파일이 바뀌어도 결품·재고 부족 경고는 띄우지 않음 (12/8 사용자 요청)
+  const past=plan.date instanceof Date&&dayKey(plan.date)<dayKey(new Date());
   plan.dests.forEach(d=>{ const nm=d.name.replace(/\n/g," ");
     const dI=plan.dests.indexOf(d);
     d.rows.forEach((r,rI)=>{ if(!r.auto) return; r.qty.forEach((q,ti)=>{ const a=Number(r.auto[ti])||0, b=Number(q)||0; if(a!==b) w.push({lv:"edit",t:`${nm} ${r.alc||r.pn} ${d.trips[ti].label}: 자동 ${a}개 → ${b}개 (${b>a?"+":""}${b-a})`,why:{dI,rI,ti,v:(r.why||{})[ti]||""}}); }); });
     d.trips.forEach(t=>{ if(t.autoVeh!=null&&String(t.autoVeh)!==String(t.veh)) w.push({lv:"edit",t:`${nm} ${t.label} 차량: ${t.autoVeh} → ${t.veh}`}); if(t.autoTime!=null&&(t.autoTime||"")!==(t.time||"")) w.push({lv:"edit",t:`${nm} ${t.label} 시각: ${t.autoTime||"없음"} → ${t.time||"없음"}`}); }); });
   plan.dests.forEach(d=>{ const m=safetyMap(plan,d); const nm=d.name.replace(/\n/g," ");
-    m.forEach((fl,r)=>fl.forEach((f,ti)=>{ if(f) w.push({lv:f.lv==="bad"?"bad":"warn",t:`${nm} ${r.alc||r.pn} ${d.trips[ti].label}: ${f.t}`}); })); });
+    m.forEach((fl,r)=>fl.forEach((f,ti)=>{ if(f&&!past) w.push({lv:f.lv==="bad"?"bad":"warn",t:`${nm} ${r.alc||r.pn} ${d.trips[ti].label}: ${f.t}`}); })); });
   plan.dests.forEach(d=>{ d.trips.forEach((t,ti)=>{
     let pal=0; d.rows.forEach(r=>{ const q=Number(r.qty[ti])||0; if(q){ pal+=Math.ceil(q/(r.unit||1)); } });
     const v=vehOf(t.veh); const cp=capFor(d,t.veh); const ask=Number(destRuleOf(d).askPal)||0;
@@ -2844,7 +2848,7 @@ function planWarnings(plan){
     if(!v && t.veh) w.push({lv:"warn",t:`${d.name.replace(/\n/g," ")} ${t.label}: 등록되지 않은 차량 ${t.veh}`});
     if(pal && t.time && t.veh && !t.next){ const k=t.veh+"|"+t.time.replace(/\s/g,""); if(slot[k]) w.push({lv:"warn",t:`${t.veh} 차량이 ${t.time}에 ${slot[k]}·${d.name.replace(/\n/g," ")} 두 곳에 배정됨`}); else slot[k]=d.name.replace(/\n/g," "); }
   }); d.rows.forEach(r=>{ used[r.pn]=(used[r.pn]||0)+r.qty.reduce((a,b)=>a+(Number(b)||0),0); if(!r.unit) w.push({lv:"warn",t:`${r.pn}: 입출고 탭에 적입수량이 없어 1개=1파렛트로 계산`}); }); });
-  let rbW=null; Object.entries(used).forEach(([pn,q])=>{ let s=M.wh[pn]; if(s!=null&&!M.mb52.has(pn)&&plan.date instanceof Date){ const rb=(rbW||(rbW=whRollMap(dayKey(plan.date)))).get(pn); if(rb) s=Math.max(0,s+rb.o-rb.i); } if(s!=null && q>s) w.push({lv:"warn",t:`${pn}: 배차 ${fmtN(q)}개 > 창고 현 재고 ${fmtN(s)}개 · 당일 입고 예정 확인`}); });
+  let rbW=null; if(!past) Object.entries(used).forEach(([pn,q])=>{ let s=M.wh[pn]; if(s!=null&&!M.mb52.has(pn)&&plan.date instanceof Date){ const rb=(rbW||(rbW=whRollMap(dayKey(plan.date)))).get(pn); if(rb) s=Math.max(0,s+rb.o-rb.i); } if(s!=null && q>s) w.push({lv:"warn",t:`${pn}: 배차 ${fmtN(q)}개 > 창고 현 재고 ${fmtN(s)}개 · 당일 입고 예정 확인`}); });
   (plan.calc||[]).forEach(c=>{ if(c.st.missing) w.push({lv:"warn",t:`${c.dest.name.replace(/\n/g," ")} ${c.pn}: 고객사 재고 탭에서 찾지 못함`}); else if(c.st.stock0==null) w.push({lv:"warn",t:`${c.dest.name.replace(/\n/g," ")} ${c.pn}: 이 날짜 7시 재고가 비어 있음`}); else if(c.usage==null) w.push({lv:"warn",t:`${c.pn}: 사용량을 추정할 출고 기록이 부족 → 규칙에서 직접 입력`}); });
   if(M.mbOld) w.push({lv:"warn",t:`MB52 탭이 ${fmtMD(M.mbOld.mb)} 조회라 재고 파일 날짜(${fmtMD(M.mbOld.last)})보다 오래됐습니다 → 사내 재고는 입출고 탭 "현 재고"로 계산했습니다. MB52를 새로 조회해 넣으면 그 값을 씁니다`});
   { const est=[]; (plan.alcCalc||[]).forEach(ac=>(ac.items||[]).forEach(i=>{ if(String(i.nSrc||"").startsWith("추정")) est.push(i); }));
@@ -2858,7 +2862,7 @@ function planWarnings(plan){
   (plan.alcCalc||[]).forEach(ac=>{ const u=ac.unknown||[]; if(u.length) w.push({lv:"info",t:`${ac.d.name.replace(/\n/g," ")}: ${u.map(x=>`${x.code}(오늘 ${x.Dt}대·내일 ${x.D1t}대)`).join(", ")}는 생산계획에만 있고 재고 파일·납품계획에 품번이 없어 우리 품목이 아닌 것으로 보고 뺐습니다. 우리 품목이면 배차 규칙 > 품목표에 품번을 넣으세요`}); });
   (plan.alcCalc||[]).forEach(ac=>ac.items.forEach(i=>{ const n=ac.d.name.replace(/\n/g," ");
     if(i.stop){ if((i.a.pbs+i.a.Dt+i.a.D1t)>0) w.push({lv:"warn",t:`${n} ${i.alc}(${i.pn}): 단종으로 출고 보류 중인데 생산계획 있음 (오늘 ${i.a.Dt}대, 내일 ${i.a.D1t}대) → 다시 나가는지 확인 후 배차 규칙에서 단종 체크 해제`}); }
-    else if(i.capped){ const send=(i.PT!=null?i.PT*i.unit:i.t.reduce((a,b)=>a+(b||0),0)); const todayUse=(i.a.pbs||0)+(i.a.Dt||0); const have=(i.N||0)+send; const short=todayUse-have;
+    else if(i.capped&&!past){ const send=(i.PT!=null?i.PT*i.unit:i.t.reduce((a,b)=>a+(b||0),0)); const todayUse=(i.a.pbs||0)+(i.a.Dt||0); const have=(i.N||0)+send; const short=todayUse-have;
       // 진짜 모자람(오늘 생산 > 고객사 재고 + 보낼 수 있는 양)일 때만 확인 필요. 오늘은 버티고 여유분만 못 보내면 참고 (에프유 HPC·HPD 11/23: 고객 재고 7 = 오늘 7대)
       if(short>0) w.push({lv:"bad",t:`${n} ${i.alc}(${i.pn}): 오늘 생산 ${todayUse}대(PBS 포함)인데 고객사 재고 ${fmtN(i.N||0)}개 + 사내 재고로 보낼 수 있는 ${fmtN(send)}개 → ${short}개 모자람 (결품 위험 · 입고 확인)`});
       else w.push({lv:"info",t:`${n} ${i.alc}(${i.pn}): 오늘 생산 ${todayUse}대는 고객사 재고 ${fmtN(i.N||0)}개${send?` + 납품 ${send}개`:""}로 버팀 · 내일 여유분(${i.want*i.unit}개 기준)은 사내 재고 ${fmtN(i.H)}개라 못 보냄`}); }
@@ -4250,7 +4254,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-08a";
+const APP_VER="2026-12-08b";
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
 async function loadData(){
