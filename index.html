@@ -4421,9 +4421,38 @@ async function doLogin(){ const g=document.getElementById("gate"); const nm=g.qu
   m.className="hint gterr"; m.textContent="이름 또는 비밀번호가 틀렸습니다"; g.querySelector("#gtCode").value=""; g.querySelector("#gtCode").focus(); }
 function loginAs(mem){ AUTH.me={name:mem.name,role:mem.role,hash:mem.hash}; if(USE_API){ AUTH.me={name:mem.name,role:mem.role,token:mem.token}; SRV.token=mem.token; AUTH.hasUsers=true; } try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} hideGate(); renderWho(); render(); if(USE_API&&!SRV.loaded) loadData(); }
 function logout(){ if(USE_API&&SRV.token){ api("logout",{}).catch(()=>{}); SRV.token=null; } AUTH.me=null; try{ localStorage.removeItem("dispatch.login"); }catch(e){} renderWho(); showGate(); }
+/* (12/9) 이름 버튼 → 내 비밀번호 바꾸기: 지금 비밀번호 + 새 비밀번호 + 새 비밀번호 확인 → [확인]을 눌러야 적용 */
+function openMyPw(){ const me=AUTH.me; if(!me) return; const h=document.getElementById("dlgHost");
+  h.innerHTML=`<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="비밀번호 변경" style="max-width:380px">
+    <h3 style="margin:0 0 4px">비밀번호 변경</h3><p class="note" style="margin:0 0 10px">${esc(me.name)} · ${esc(ROLE_KO[me.role]||"")}</p>
+    <form id="pwF" autocomplete="off" style="display:grid;gap:8px">
+      <label>지금 비밀번호<input type="password" id="pwOld" autocomplete="current-password" style="width:100%"></label>
+      <label>새 비밀번호 <span class="note">(4~20자리)</span><input type="password" id="pwNew" autocomplete="new-password" style="width:100%"></label>
+      <label>새 비밀번호 확인<input type="password" id="pwNew2" autocomplete="new-password" style="width:100%"></label>
+      <p id="pwMsg" class="note" style="margin:0;color:#D93025;min-height:1.2em" role="alert"></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="pwNo">취소</button><button type="submit" class="btn primary" id="pwOk">확인</button></div></form></div></div>`;
+  const $=id=>h.querySelector("#"+id); const msg=t=>{ $("pwMsg").textContent=t; }; $("pwOld").focus(); $("pwNo").onclick=()=>{ h.innerHTML=""; };
+  $("pwF").onsubmit=async e=>{ e.preventDefault(); const o=$("pwOld").value, n=$("pwNew").value, n2=$("pwNew2").value;
+    if(!o){ msg("지금 비밀번호를 넣어 주세요"); $("pwOld").focus(); return; }
+    if(n.length<4||n.length>20){ msg("새 비밀번호는 4~20자리로 넣어 주세요"); $("pwNew").focus(); return; }
+    if(n!==n2){ msg("새 비밀번호와 확인이 다릅니다"); $("pwNew2").focus(); return; }
+    if(n===o){ msg("지금 비밀번호와 다른 비밀번호를 넣어 주세요"); $("pwNew").focus(); return; }
+    $("pwOk").disabled=true; msg("");
+    try{
+      if(USE_API){ let c=await api("checkPw",{code:o});
+        if(!c.ok&&c.error==="action") c=await api("auth",{name:me.name,code:o});   // 서버(Code.gs)가 옛 버전이면 로그인 확인으로 대신
+        if(!c.ok){ $("pwOk").disabled=false; msg(c.error==="locked"?"비밀번호를 여러 번 틀려 잠시 잠겼습니다. 잠시 뒤 다시 해 주세요":"지금 비밀번호가 맞지 않습니다"); $("pwOld").select(); return; }
+        const j=await api("setPw",{target:me.name,newCode:n,oldCode:o});
+        if(!j.ok){ $("pwOk").disabled=false; msg(j.error==="oldpw"?"지금 비밀번호가 맞지 않습니다":srvMsg(j)); return; }
+        if(j.token){ SRV.token=j.token; AUTH.me.token=j.token; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} } }
+      else { const u=(AUTH.members||[]).find(x=>x.name===me.name); if(!u||await sha(u.salt+":"+o)!==u.hash){ $("pwOk").disabled=false; msg("지금 비밀번호가 맞지 않습니다"); $("pwOld").select(); return; }
+        const nm=await makeMember(me.name,n,u.role); await putMember({...u,salt:nm.salt,hash:nm.hash}); AUTH.me.hash=nm.hash; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} }
+      h.innerHTML=""; toast("비밀번호를 바꿨습니다 · 다른 기기에서는 새 비밀번호로 다시 로그인해야 합니다",5000);
+    }catch(err){ console.error(err); $("pwOk").disabled=false; msg("바꾸지 못했습니다. 인터넷 연결을 확인해 주세요"); } }; }
 function renderWho(){ const h=document.getElementById("whoBox"); if(!h) return; const me=AUTH.me;
-  h.innerHTML=me?`<span class="who" title="${esc(ROLE_KO[me.role])} 권한">${esc(me.name)} <span class="pill ${me.role==="admin"?"good":""}">${ROLE_KO[me.role]}</span></span>${me.role==="admin"?`<button class="btn sm" id="memBtn" type="button" title="회원 관리 · 로그인 이력">설정</button>`:""}<button class="btn sm ghost" id="outBtn" type="button">로그아웃</button>`:"";
+  h.innerHTML=me?`<button type="button" class="btn sm ghost who" id="whoBtn" title="${esc(ROLE_KO[me.role])} 권한 · 눌러서 내 비밀번호 바꾸기">${esc(me.name)} <span class="pill ${me.role==="admin"?"good":""}">${ROLE_KO[me.role]}</span></button>${me.role==="admin"?`<button class="btn sm" id="memBtn" type="button" title="회원 관리 · 로그인 이력">설정</button>`:""}<button class="btn sm ghost" id="outBtn" type="button">로그아웃</button>`:"";
   const ub=document.getElementById("uploadBtn"); if(ub){ ub.disabled=!can("upload"); ub.title=can("upload")?"":"조회 권한은 업로드할 수 없습니다"; }
+  const wb=document.getElementById("whoBtn"); if(wb) wb.onclick=openMyPw;
   const mb=document.getElementById("memBtn"); if(mb) mb.onclick=openMembers; const ob=document.getElementById("outBtn"); if(ob) ob.onclick=logout; }
 // 로그인한 사람이 지금도 회원인지, 권한이 바뀌었는지 맞춤
 function syncMe(){ if(!AUTH.me||!AUTH.ready||USE_API) return; const m=AUTH.members.find(x=>x.name===AUTH.me.name);
@@ -4561,7 +4590,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09n";
+const APP_VER="2026-12-09o";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
