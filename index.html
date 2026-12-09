@@ -4364,12 +4364,12 @@ function diffNear(pn,date,days=3){ if(!S.diff||!date) return []; const t=+date; 
 
 /* =====================================================================
    로그인 · 권한 (한강 재고관리시스템과 같은 방식: 이름 + 비밀번호, 이 기기에 기억)
-   권한: view = 조회만 / edit = 관리자 (배차 규칙은 직접 수정 불가) / admin = 마스터 (전부)
+   권한: view = 조회 / edit = 관리자 (배차 규칙은 직접 수정 불가) / admin = 마스터 (전부)
    회원은 이 프로그램의 공유 저장소(db)에 비밀번호 해시로 저장. 저장소를 못 쓰는 화면에서는 이 브라우저에 저장.
    ※ 화면에서 하는 확인이라 은행 수준의 보안은 아님. 링크 공유 범위로 1차 관리.
    ===================================================================== */
 const AUTH={db:null,ready:false,members:[],me:null,local:false,unsub:null};
-const ROLE_KO={view:"조회만",edit:"관리자",admin:"마스터"};
+const ROLE_KO={view:"조회",edit:"관리자",admin:"마스터"};
 const can=what=>{ const r=AUTH.me&&AUTH.me.role; if(!r) return false; if(r==="admin") return true;
   if(r==="edit") return what!=="rules"&&what!=="members"&&what!=="delUpload"; return false; };   // 업로드 삭제는 마스터만
 const canDelUp=()=>typeof AUTH==="undefined"||!AUTH.me||can("delUpload");   // view: 아무것도 수정 못 함
@@ -4468,7 +4468,7 @@ function openMembers(){ if(!can("members")) return; const h=document.getElementB
       <span class="spacer"></span><button class="btn sm ghost" data-mpw="${esc(u.name)}">비밀번호 변경</button>${me?"":`<button class="btn sm ghost danger" data-mdel="${esc(u.name)}">삭제</button>`}</div>`; }).join("");
   const draw=()=>{ h.innerHTML=`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="설정">
     ${setHead("members")}
-    <p class="note">조회만 = 보기만 · 관리자 = 배차 수정·업로드 가능, 배차 규칙은 보기만 · 마스터 = 전부${AUTH.local?" · <span class=\"warnc\">공유 저장소를 못 써서 이 브라우저에만 저장됨</span>":""}</p>
+    <p class="note">조회 = 보기만 · 관리자 = 배차 수정·업로드 가능, 배차 규칙은 보기만 · 마스터 = 전부${AUTH.local?" · <span class=\"warnc\">공유 저장소를 못 써서 이 브라우저에만 저장됨</span>":""}</p>
     <div class="ulist">${rows()||"<p class=\"note\">회원이 없습니다</p>"}</div>
     <h4 style="margin:14px 0 6px">회원 등록</h4>
     <div class="nurow"><input id="nuName" placeholder="이름" autocomplete="off"><input id="nuCode" type="password" placeholder="비밀번호 (4~20자리)" autocomplete="new-password">
@@ -4590,7 +4590,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09o";
+const APP_VER="2026-12-09p";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
