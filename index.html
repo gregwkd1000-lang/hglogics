@@ -60,6 +60,7 @@ button,input,select{font:inherit;color:inherit}
 .gsearch input{border:0;background:transparent;outline:none;width:100%;min-width:0;font-family:var(--mono);font-size:13px}
 .btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line-strong);background:var(--surface);cursor:pointer;white-space:nowrap;font-size:13px;font-weight:500}
 .btn:hover{background:var(--surface-2)}
+.btn.wbtn{background:#fff;color:#17212b;border-color:#b9c3ce}.btn.wbtn:hover{background:#eef1f4}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.ghost{border-color:transparent;background:transparent}
@@ -3598,11 +3599,11 @@ function renderPlan(m){
       ${dateSel}
       ${P.date instanceof Date&&dayKey(P.date)===tk&&RULES.dests.some(d=>d.method==="alc"&&!alcFor(d,now))?`<span class="pill warn" title="오늘 생산계획(ALC) 파일이 없는 납품처는 재고 평균으로 계산됩니다 (부정확)">오늘 ALC 없음: ${RULES.dests.filter(d=>d.method==="alc"&&!alcFor(d,now)&&!(d.alcSrc&&RULES.dests.some(o=>o!==d&&!o.alcSrc&&o.method==="alc"&&alcSrcOf(o)===alcSrcOf(d)&&!alcFor(o,now)))).map(d=>esc((d.short||d.key).replace(/\n/g," "))).join(", ")} → 올려 주세요</span>`:""}
       <span class="pill${P.edited&&!P.manualOn?"":" good"}">${twin(["관리자 납품계획 그대로","자동 계산","수정됨"],P.manualOn?0:P.edited?2:1)}</span>
-      ${P.manualAvail?`<button class="btn${S.cmpView?" primary":""}" data-pact="cmpView" title="왼쪽 프로그램 배차표, 오른쪽 관리자 배차표를 나란히 보고 다른 칸을 표시">${twin(["관리자 배차와 비교","비교 닫기"],S.cmpView?1:0)}</button>`:""}
+      ${P.manualAvail?`<button class="btn wbtn" data-pact="cmpView" title="왼쪽 프로그램 배차표, 오른쪽 관리자 배차표를 나란히 보고 다른 칸을 표시">${twin(["관리자 배차와 비교","비교 닫기"],S.cmpView?1:0)}</button>`:""}
       ${P.manualAvail&&!S.cmpView?`<button class="btn ${P.manualOn?"mtg-prog":"mtg-man"}" data-pact="manualToggle" title="이 날짜에 관리자가 짠 납품계획이 들어 있습니다">${twin(["프로그램 배차로 보기","관리자 배차로 보기"],P.manualOn?0:1)}</button>`:""}
       ${`<button class="btn mtg-form${S.formView?" on":""}" data-pact="formView" title="${S.cmpView?"프로그램·관리자 납품계획을 엑셀 양식 그대로 나란히 보고 다른 칸을 빨간 테두리로 표시":"관리자가 짜거나 ALC로 프로그램이 짠 납품계획 엑셀 양식 그대로 보기"}">${twin(["납품계획 양식으로 보기","배차표로 보기"],S.formView?1:0)}</button>`}
       <span class="spacer"></span>
-      <button class="btn" data-pact="chglog" title="배차표를 손으로 고친 기록: 누가·언제·어느 칸을 무엇에서 무엇으로">변경 이력 조회</button>
+      <button class="btn wbtn" data-pact="chglog" title="배차표를 손으로 고친 기록: 누가·언제·어느 칸을 무엇에서 무엇으로">변경 이력 조회</button>
       ${P.dirty?`<span class="pill warn" title="손으로 고친 내용이 이 PC에만 있음 · 저장을 눌러야 그날 배차로 반영">저장 안 함</span><button class="btn savegreen" data-pact="planSave" title="손으로 고친 배차를 그날 배차로 저장 (모두에게 반영)">저장</button><button class="btn" data-pact="planDiscard" title="저장하지 않은 수정 버리기">수정 취소</button>`:""}
       ${P.edited?`<button class="btn" data-pact="regen" title="표에서 직접 고친 수량·차량을 지우고 지금 규칙으로 새로 계산">고친 내용 지우고 자동 계산</button>`:""}
       ${(()=>{ try{ const byD=alcUploadsFor(P.date); const n=Object.values(byD).filter(L=>L.length>=2).length; return n?`<button class="btn" data-pact="chgView" title="같은 날짜 납품계획 파일을 두 번 이상 올린 납품처: 바로 전에 올린 파일과 달라진 점">변경사항 <span class="pill warn" style="margin-left:2px">${n}곳</span></button>`:""; }catch(e){ return ""; } })()}
@@ -3643,7 +3644,7 @@ function warnBlock(W,id){
   const more=x=>x.more?`<details class="wmore"><summary>${esc(x.more.label)}</summary><div>${esc(x.more.text)}</div></details>`:"";
   const bOpen=LS.get("dispatch.refs."+id+"bad")!=="0";   // 확인 필요는 처음엔 펼침, 접으면 기억
   return `<div class="warns">${bad.length?`<details class="refs badgrp" data-refs="${esc(id)}bad" ${bOpen?"open":""}><summary>⚠ 확인 필요 ${bad.length}건 <span class="note">${bOpen?"접기":"펼치기"}</span></summary><div class="warns">${bad.map(x=>`<div class="wn bad">확인 필요 · ${esc(x.t)}${more(x)}</div>`).join("")}</div></details>`:""}
-    ${eds.length?`<details class="refs edits" open><summary>✎ 직접 수정 ${eds.length}건 <span class="note">자동 계산과 다른 칸 · 표에 파란 모서리로 표시</span></summary><div class="warns">${eds.map(x=>`<div class="wn edit">${esc(x.t)}${x.why?`<label class="whysel">이유 <select data-why="${x.why.dI}.${x.why.rI}.${x.why.ti}" aria-label="고친 이유"><option value="">이유 고르기</option>${EDIT_WHY.map(o=>`<option ${o===x.why.v?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`:""}</div>`).join("")}<p class="note" style="margin:4px 0 0">손으로 고친 칸마다 이유를 골라 두면 서버에 쌓여 학습에 씁니다 · <button type="button" class="btn sm" data-pact="chglog">변경 이력 조회</button></p></div></details>`:""}
+    ${eds.length?`<details class="refs edits" open><summary>✎ 직접 수정 ${eds.length}건 <span class="note">자동 계산과 다른 칸 · 표에 파란 모서리로 표시</span></summary><div class="warns">${eds.map(x=>`<div class="wn edit">${esc(x.t)}${x.why?`<label class="whysel">이유 <select data-why="${x.why.dI}.${x.why.rI}.${x.why.ti}" aria-label="고친 이유"><option value="">이유 고르기</option>${EDIT_WHY.map(o=>`<option ${o===x.why.v?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`:""}</div>`).join("")}<p class="note" style="margin:4px 0 0">손으로 고친 칸마다 이유를 골라 두면 서버에 쌓여 학습에 씁니다 · <button type="button" class="btn sm wbtn" data-pact="chglog">변경 이력 조회</button></p></div></details>`:""}
     ${ref.length?`<details class="refs" data-refs="${esc(id)}" ${open?"open":""}><summary>참고 ${ref.length}건 <span class="note">${open?"접기":"펼치기"}</span></summary><div class="warns">${ref.map(x=>`<div class="wn ${x.lv==="warn"?"warn":""}">${esc(x.t)}${more(x)}</div>`).join("")}</div></details>`:""}</div>`;
 }
 document.addEventListener("toggle",e=>{ const d=e.target; if(d.matches&&d.matches("details[data-refs]")){ LS.set("dispatch.refs."+d.dataset.refs,d.open?"1":"0"); const n=d.querySelector("summary .note"); if(n) n.textContent=d.open?"접기":"펼치기"; } },true);
@@ -4615,7 +4616,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09t";
+const APP_VER="2026-12-09u";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
