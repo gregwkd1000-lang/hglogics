@@ -826,10 +826,51 @@ function seRecalc(){ if(!S.book) return; if(!S.fx||S.book.fxDirty){ S.fx=FX.make
 // 재고 파일을 열 때: 저장된 수기 입력 반영
 function seOnOpen(){ S.fx=null; const ed=seLoad(); S.sedits=ed; const ia=typeof iaLoad==="function"?iaLoad():{}; if(Object.keys(ed).length||Object.keys(ia).length){ try{ if(Object.keys(ed).length) seApply(S.book,ed); iaApply(S.book,ia); seRecalc(); }catch(e){ console.error(e); } } }
 // 한 칸 고침
-function seSet(sn,r,c,v){ const ed=S.sedits||(S.sedits={}); ed[sn]=ed[sn]||{}; const k=r+","+c;
+function seSet(sn,r,c,v){ const ed=S.sedits||(S.sedits={}); ed[sn]=ed[sn]||{}; const k=r+","+c; const prev=seCellText(S.book.byName[sn]&&S.book.byName[sn].raw[r]?S.book.byName[sn].raw[r][c]:null);
   if(v==null||v===""){ const had=S.book.byName[sn]&&S.book.byName[sn].raw[r]&&S.book.byName[sn].raw[r][c]; if(had==null||had===""){ delete ed[sn][k]; } else ed[sn][k]=null; } else ed[sn][k]=seEnc(v);
   const sh=S.book.byName[sn]; seEnsure(S.book,sh,sn,r,c); sh.raw[r][c]=v==null||v===""?null:v; sh.disp[r][c]=seCellText(sh.raw[r][c]); if(v!=null&&v!==""){ sh.rowUse[r]=true; sh.colUse[c]=true; }
-  shareSet(seKey(),JSON.stringify(ed)); }
+  shareSet(seKey(),JSON.stringify(ed));
+  if(SE_SHEETS.includes(sn)&&!SLOG.quiet&&prev!==sh.disp[r][c]){ const H=seHeader(sh); const g=nm=>{ const cc=H&&H.col(nm); return cc!=null&&sh.raw[r]?sh.raw[r][cc]:null; };
+    slogPush({sheet:sn,ref:XLSX.utils.encode_cell({r,c}),row:r+1,col:H?String(sh.raw[H.row][c]??""):"",pn:String(g("품번")??""),day:seCellText(g("일자")),from:prev,to:sh.disp[r][c]}); } }
+/* (12/9) 변동 이력: 입고 상세·출고 상세·입출고 칸을 프로그램에서 고친 기록 (누가·언제·어느 칸·전→후). 서버 상태 dispatch.editlog.s.* (1분 확인에는 안 섞임) */
+var SLOG={q:[],t:null,quiet:0};
+function slogPush(rec){ try{ if(typeof AUTH==="undefined"||!AUTH.me) return; const r=Object.assign({at:Date.now(),by:AUTH.me.name,file:S.active?S.active.name:""},rec);
+    if(!USE_API){ const a=JSON.parse(localStorage.getItem("dispatch.sheetlog")||"[]"); a.push(r); localStorage.setItem("dispatch.sheetlog",JSON.stringify(a.slice(-5000))); return; }
+    SLOG.q.push(r); clearTimeout(SLOG.t); SLOG.t=setTimeout(slogFlush,2000); }catch(e){ console.warn("sheetlog",e); } }
+async function slogFlush(){ clearTimeout(SLOG.t); if(!SLOG.q.length||!srvCanWrite()) return; const items=SLOG.q.splice(0);
+  try{ const j=await api("setState",{key:`dispatch.editlog.s.${Date.now()}_${Math.random().toString(36).slice(2,6)}`,value:JSON.stringify(items)}); if(!j.ok) throw new Error(j.error); }catch(e){ SLOG.q.unshift(...items); console.warn("sheetlog",e); } }
+addEventListener("pagehide",()=>{ try{ if(!SLOG.q.length||!srvCanWrite()) return; const items=SLOG.q.splice(0);
+  fetch(API,{method:"POST",keepalive:true,body:JSON.stringify({action:"setState",token:SRV.token,key:`dispatch.editlog.s.${Date.now()}_${Math.random().toString(36).slice(2,6)}`,value:JSON.stringify(items)})}).catch(()=>{}); }catch(e){} });
+async function readSheetLog(){ if(USE_API){ await slogFlush(); const j=await api("getStates",{prefixes:["dispatch.editlog.s."]}); if(!j.ok) throw new Error(j.error||"getStates");
+    return Object.values(j.states||{}).flatMap(x=>{ try{ const v=JSON.parse(x.value); return Array.isArray(v)?v:[v]; }catch(e){ return []; } }); }
+  try{ return JSON.parse(localStorage.getItem("dispatch.sheetlog")||"[]"); }catch(e){ return []; } }
+const SLOG_SHEETS=["입고 상세","출고 상세","입출고"];
+async function openSheetLog(sheet){ if(!can("upload")) return; const h=document.getElementById("dlgHost");
+  const shell=body=>`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="변동 이력"><div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">변동 이력</h3><span class="note">입고 상세 · 출고 상세 · 입출고 칸을 프로그램에서 고친 기록</span><span class="spacer"></span><button class="btn sm" id="slX">닫기</button></div>${body}</div></div>`;
+  const wire=()=>{ h.querySelector("#slX").onclick=()=>{ h.innerHTML=""; }; };
+  h.innerHTML=shell(`<p class="note">변동 이력을 불러오는 중…</p>`); wire();
+  let rows; try{ rows=(await readSheetLog()).sort((a,b)=>b.at-a.at); }catch(e){ h.innerHTML=shell(`<p class="note">변동 이력을 불러오지 못했습니다: ${esc(String(e&&e.message||e))}</p>`); wire(); return; }
+  const names=[...new Set(rows.map(r=>r.by).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko"));
+  const st={sheet:SLOG_SHEETS.includes(sheet)?sheet:"",by:"",days:"7",q:""}; const p2=n=>String(n).padStart(2,"0"); const wd=d=>"일월화수목금토"[d.getDay()];
+  const chg=r=>r.what?`<b>${esc(r.what)}</b>${r.from!=null||r.to!=null?` <span class="note">(${esc(r.from??"")} → ${esc(r.to??"")})</span>`:""}${r.memo!=null?`<div class="note" style="white-space:pre-wrap">메모: ${esc(r.memo||"(지움)")}</div>`:""}`
+    :`${r.from?esc(r.from):'<span class="note">빈칸</span>'} → <b>${r.to?esc(r.to):'<span class="note">빈칸</span>'}</b>`;
+  const body=()=>{ const since=st.days?Date.now()-Number(st.days)*864e5:0; const q=st.q.trim().toUpperCase();
+    const L=rows.filter(r=>(!st.sheet||r.sheet===st.sheet)&&(!st.by||r.by===st.by)&&(!since||r.at>=since)&&(!q||[r.pn,r.nm,r.ref,r.col,r.to,r.from,r.what].some(v=>String(v??"").toUpperCase().includes(q)))); let last="", tr="";
+    L.forEach(r=>{ const d=new Date(r.at); const dk=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} (${wd(d)})`;
+      if(dk!==last){ last=dk; tr+=`<tr class="day"><td colspan="8">${dk}</td></tr>`; }
+      tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.by||"")}</b></td><td>${esc(r.sheet||"")}</td><td>${esc(r.ref||"")}</td><td>${esc([r.pn,String(r.nm||"").replace(/\n/g," ")].filter(Boolean).join(" · "))}</td><td>${esc([r.day,r.col].filter(Boolean).join(" · "))}</td><td style="white-space:normal;min-width:180px">${chg(r)}</td><td class="dev">${esc(r.file||"")}</td></tr>`; });
+    return `<div class="llbar"><select id="slSheet" aria-label="탭"><option value="">탭 전체</option>${SLOG_SHEETS.map(n=>`<option ${st.sheet===n?"selected":""}>${n}</option>`).join("")}</select>
+      <select id="slBy" aria-label="고친 사람"><option value="">사람 전체</option>${names.map(n=>`<option ${st.by===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
+      <select id="slDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option><option value="" ${st.days===""?"selected":""}>전체</option></select>
+      <input id="slQ" type="search" placeholder="품번·칸 찾기" value="${esc(st.q)}" style="height:30px;padding:0 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--fg);min-width:0;width:140px">
+      <span class="note">${L.length}건</span><span class="spacer"></span><button class="btn sm" id="slRe">새로고침</button></div>
+      <div class="llwrap">${L.length?`<table class="lltab"><thead><tr><th>고친 시각</th><th>누가</th><th>탭</th><th>칸</th><th>품번 · 품명</th><th>일자 · 항목</th><th>바뀐 내용</th><th>재고 파일</th></tr></thead><tbody>${tr}</tbody></table>`:`<p class="note" style="padding:10px">기록이 없습니다. (12/9 이 기능을 넣은 뒤부터 기록됩니다)</p>`}</div>`; };
+  const draw=()=>{ h.innerHTML=shell(body()); wire();
+    h.querySelector("#slSheet").onchange=e=>{ st.sheet=e.target.value; draw(); }; h.querySelector("#slBy").onchange=e=>{ st.by=e.target.value; draw(); };
+    h.querySelector("#slDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#slRe").onclick=()=>openSheetLog(st.sheet);
+    const qi=h.querySelector("#slQ"); qi.oninput=()=>{ st.q=qi.value; const pos=qi.selectionStart; draw(); const q2=h.querySelector("#slQ"); q2.focus(); try{ q2.setSelectionRange(pos,pos); }catch(e){} }; };
+  draw(); }
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-slog]"); if(!b) return; e.preventDefault(); actLog("변동 이력 조회",b.dataset.slog); openSheetLog(b.dataset.slog); });
 function seAfter(){ const t0=performance.now(); seRecalc(); S.analysis=null; S.models=null; S.plan=null; try{ S.analysis=analyze(S.book); }catch(e){ console.error(e); } return Math.round(performance.now()-t0); }
 function seParse(sh,c,s,hdr){ s=String(s??"").trim(); if(s==="") return null; const name=String(hdr[c]??"");
   if(/일자|날짜/.test(name)){ const m=s.match(/^(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})$/)||s.match(/^(\d{1,2})[-.\/](\d{1,2})$/); if(m){ const y=m.length===4?Number(m[1]):(S.active&&new Date(S.active.at).getFullYear())||new Date().getFullYear(); const mo=Number(m.length===4?m[2]:m[1]), d=Number(m.length===4?m[3]:m[2]); return new Date(y,mo-1,d); } }
@@ -862,7 +903,7 @@ function renderSheetEdit(m,sh){
   const nEd=Object.keys(ed).length;
   m.innerHTML=`<div class="wrap toolbar"><div class="cap">${esc(sh.name)} <span class="pill good">수기 입력</span><small>🔒 칸은 엑셀 수식대로 자동 계산 · 입력하면 입출고·입고·출고·고객사 재고 탭과 배차가 바로 다시 계산됩니다</small></div>
       <span class="spacer"></span>${nEd?`<span class="note">이 파일에 수기 입력 ${nEd}칸</span>`:""}
-      <button class="btn sm" data-seact="more">위로 30줄 더 보기</button><button class="btn sm" data-seact="xlsx" title="원본 엑셀 서식·수식 그대로, 수기 입력만 넣어서 받기">엑셀로 받기</button><button class="btn sm primary" data-seact="close">입력 마치고 표로 보기</button></div>
+      <button class="btn sm" data-seact="more">위로 30줄 더 보기</button><button class="btn sm" data-seact="xlsx" title="원본 엑셀 서식·수식 그대로, 수기 입력만 넣어서 받기">엑셀로 받기</button><button class="btn sm wbtn" data-slog="${esc(sh.name)}">변동 이력</button><button class="btn sm primary" data-seact="close">입력 마치고 표로 보기</button></div>
     <div class="gridwrap" id="gw">${h}</div>`;
   const gw=m.querySelector("#gw"); gw.scrollTop=gw.scrollHeight;
 }
@@ -947,10 +988,13 @@ async function outInsert(){ const P=S.plan; if(!P) return; if(!can("upload")){ t
   const inCols=[C.no,C.date,C.dest,C.ton,C.veh,C.driver,C.pn,C.qty,C.note].filter(c=>c>=0);
   const clearRow=r=>inCols.forEach(c=>{ const v=(sh.raw[r]||[])[c]; if(v!=null&&v!=="") seSet(sh.name,r,c,null); });
   let start=st.last+1; if(old.length&&old[old.length-1]===st.last&&old.every((r,i)=>i===0||r===old[i-1]+1)) start=old[0];
+  const used=[]; SLOG.quiet++; try{
   old.forEach(clearRow);
-  const used=[]; rows.forEach((x,i)=>{ const r=start+i; used.push(r); clearRow(r);
+  rows.forEach((x,i)=>{ const r=start+i; used.push(r); clearRow(r);
     const put=(c,v)=>{ if(c>=0&&v!==""&&v!=null) seSet(sh.name,r,c,v); };
     put(C.no,x.first?x.no:null); put(C.date,new Date(x.date.getFullYear(),x.date.getMonth(),x.date.getDate())); put(C.dest,x.dest); put(C.ton,x.ton); put(C.veh,x.veh); put(C.driver,x.driver); put(C.pn,x.pn); put(C.qty,x.qty); put(C.note,x.note); });
+  } finally{ SLOG.quiet--; }
+  slogPush({sheet:"출고 상세",ref:`${used[0]+1}~${used[used.length-1]+1}행`,day:fmtMD(P.date),what:`출고 확정으로 ${used.length}줄 기입`,pn:(u=>u.slice(0,5).join(", ")+(u.length>5?` 외 ${u.length-5}종`:""))([...new Set(rows.map(x=>x.pn))])});
   reg[dk]=used; shareSet(outKey(),JSON.stringify(reg));
   try{ seRecalc(); S.analysis=null; S.analysis=analyze(S.book); }catch(e){ console.error(e); }
   actLog("출고 확정",`${fmtMD(P.date)} 배차 · 출고 상세 ${used.length}줄`); render(); const chk=outTabCheck(P.date); toast(`출고 확정: 출고 상세 ${used.length}줄 기입 (${used[0]+1}~${used[used.length-1]+1}행)${chk?` · 출고 탭 ${chk}`:""} · 위쪽 "재고 엑셀 받기"로 저장`,8000); }
@@ -963,8 +1007,9 @@ async function outCancel(){ const P=S.plan; if(!P) return; if(!can("upload")){ t
   if(!(await confirmBox(`${fmtDate(P.date)} 출고 확정을 취소할까요? 출고 상세에 기입한 ${rows.length}줄(${rows[0]+1}~${rows[rows.length-1]+1}행)을 지우고, 출고 탭·입출고 재고도 되돌립니다. 손으로 입력한 줄은 그대로 둡니다.`,"출고 확정 취소"))) return;
   const ws=S.book.wb.Sheets[sh.name]; const ed=S.sedits||(S.sedits={}); ed[sh.name]=ed[sh.name]||{};
   const inCols=[C.no,C.date,C.dest,C.ton,C.veh,C.driver,C.pn,C.qty,C.note].filter(c=>c>=0);
-  rows.forEach(r=>inCols.forEach(c=>{ const k=r+","+c; const orig=ws[XLSX.utils.encode_cell({r,c})]; const had=orig&&!orig.f&&orig.v!=null&&orig.v!=="";
-    if(had) seSet(sh.name,r,c,null); else { delete ed[sh.name][k]; if(sh.raw[r]){ sh.raw[r][c]=null; sh.disp[r][c]=""; } } }));
+  SLOG.quiet++; try{ rows.forEach(r=>inCols.forEach(c=>{ const k=r+","+c; const orig=ws[XLSX.utils.encode_cell({r,c})]; const had=orig&&!orig.f&&orig.v!=null&&orig.v!=="";
+    if(had) seSet(sh.name,r,c,null); else { delete ed[sh.name][k]; if(sh.raw[r]){ sh.raw[r][c]=null; sh.disp[r][c]=""; } } })); } finally{ SLOG.quiet--; }
+  slogPush({sheet:"출고 상세",ref:`${rows[0]+1}~${rows[rows.length-1]+1}행`,day:fmtMD(P.date),what:`출고 확정 취소로 ${rows.length}줄 지움`});
   shareSet(seKey(),JSON.stringify(ed));
   const reg=outLoad(); delete reg[dayKey(P.date)]; shareSet(outKey(),JSON.stringify(reg));
   try{ S.book.fxDirty=true; seRecalc(); S.analysis=null; S.analysis=analyze(S.book); }catch(e){ console.error(e); }
@@ -1071,7 +1116,7 @@ function ntPanel(sh){ const el=document.getElementById("ntPanel"); if(!el) retur
   const nEd=Object.keys(ntLoad()).length; const edit=can("upload");
   el.innerHTML=`<div class="ntbar"><b style="color:var(--fg)">배경색·메모</b>${leg||"<span>칠한 칸 없음</span>"}<span>메모 ${rows.length}건${nEd?` (프로그램에서 고침 ${nEd})`:""}${Object.keys(iaLoad()).length?` · 프로그램에서 수량·색 고친 칸 ${Object.keys(iaLoad()).length}`:""}</span>
     <span>빨간 모서리 칸에 마우스를 올리면 메모${edit?" · 메모 칸 클릭 / 다른 칸 두 번 클릭 = 수량 +·− 와 메모 고치기":""}</span>
-    <button class="btn sm" data-ntlist="1">${S.ntOpen?"메모 목록 닫기":"메모 목록 보기"}</button></div>
+    <button class="btn sm" data-ntlist="1">${S.ntOpen?"메모 목록 닫기":"메모 목록 보기"}</button>${edit?`<button class="btn sm wbtn" data-slog="${NOTE_SHEET}" title="입출고 칸의 수량·메모·색을 프로그램에서 고친 기록: 누가·언제·어느 칸">변동 이력</button>`:""}</div>
     ${S.ntOpen?`<div class="ntlist"><table class="mini" style="margin:0"><thead><tr><th>칸</th><th>품번</th><th>품명</th><th>구분</th><th>날짜</th><th class="num">수량</th><th>메모</th></tr></thead><tbody>${rows.map(o=>`<tr data-ntr="${o.r}" data-ntc="${o.c}"><td>${o.bg?`<span class="sw" style="display:inline-block;width:10px;height:10px;margin-right:4px;background:${o.bg}"></span>`:""}${o.x.ref}</td><td>${esc(o.x.pn)}</td><td>${esc(String(o.x.nm).replace(/\n/g," "))}</td><td>${esc(o.x.kind)}</td><td>${o.x.date?fmtMD(o.x.date):""}</td><td class="num">${typeof o.x.val==="number"?fmtN(o.x.val):esc(String(o.x.val??""))}</td><td class="memo">${esc(o.t)}</td></tr>`).join("")||`<tr><td colspan="7">메모가 없습니다</td></tr>`}</tbody></table></div>`:""}`; }
 // 입출고 수량 조정: 관리자 방식 그대로 수식 끝에 +12 / -20 을 붙임(=SUMIFS(…)+12). 수식 없는 칸은 값에 더함. 칸 색도 바꿀 수 있음
 const iaKey=()=>S.active?`dispatch.ioAdj.${S.active.id}`:null;
@@ -1135,6 +1180,7 @@ async function ntEdit(r,c){ const sh=S.book&&S.book.byName[NOTE_SHEET]; if(!sh) 
     else if(sel==="orig") delete e.fill; else e.fill=sel;
     if((e.fill||"")!==before) msg.push(e.fill==="none"?"칸 색 지움":e.fill?"칸 색":"칸 색 원래대로");
     if(JSON.stringify(e)!==e0){ if(Object.keys(e).length) ed[k]=e; else delete ed[k]; shareSet(iaKey(),JSON.stringify(ed)); iaPut(S.book,r,c,e); } }
+  if(msg.length){ const nv2=sh.raw[r]&&sh.raw[r][c]; slogPush({sheet:NOTE_SHEET,ref:x.ref,row:r+1,pn:String(x.pn||""),nm:String(x.nm||""),col:x.kind||"",day:x.date?fmtMD(x.date):"",what:msg.join(" · "),from:typeof x.val==="number"?fmtN(x.val):seCellText(x.val),to:typeof nv2==="number"?fmtN(nv2):seCellText(nv2),memo:res.t!==cur?res.t:undefined}); }
   ntTipHide(); drawGrid(sh); ntPanel(sh); if(msg.length){ const nv=sh.raw[r]&&sh.raw[r][c]; toast(`${x.ref} ${msg.join(" · ")}${typeof nv==="number"?` → ${fmtN(nv)}개`:""}`); } }
 // 재고 엑셀 받기: 입출고 수량 조정(수식·값)과 칸 색을 시트에 씀
 async function iaExport(zip,pathOf){ const ed=iaLoad(); const keys=Object.keys(ed); if(!keys.length) return 0; const path=pathOf[NOTE_SHEET]; if(!path||!zip.file(path)) return 0;
@@ -1526,7 +1572,7 @@ function renderSheet(m,sh){
       <label class="fsearch" for="fq"><span aria-hidden="true" style="color:var(--faint)">⌕</span><input id="fq" type="search" placeholder="이 탭에서 찾기" value="${esc(q)}" autocomplete="off"></label>
       <label class="tg" for="hc"><input id="hc" type="checkbox" ${S.showHiddenCols?"checked":""}> 숨긴 열 보기</label>
       ${R3_SHEETS.includes(sh.name)?`<label class="tg" for="r3" title="날짜 열은 오늘 포함 최근 3일만 보여 줌 (엑셀 받기·계산에는 영향 없음)"><input id="r3" type="checkbox" ${recent3On()?"checked":""}> 최근 3일만</label>`:""}
-      <span class="count" id="cnt"></span>${SE_SHEETS.includes(sh.name)?`${can("upload")?`<button class="btn sm primary" data-seopen="1" title="수식 칸은 자동 계산, 나머지 칸에 직접 입력">✎ 수기 입력</button>`:""}${S.sedits&&S.sedits[sh.name]&&Object.keys(S.sedits[sh.name]).length?`<span class="pill">수기 입력 ${Object.keys(S.sedits[sh.name]).length}칸 반영</span><button class="btn sm" data-seact="xlsx">엑셀로 받기</button>`:""}`:""}
+      <span class="count" id="cnt"></span>${SE_SHEETS.includes(sh.name)?`${can("upload")?`<button class="btn sm primary" data-seopen="1" title="수식 칸은 자동 계산, 나머지 칸에 직접 입력">✎ 수기 입력</button><button class="btn sm wbtn" data-slog="${esc(sh.name)}" title="이 탭 칸을 프로그램에서 고친 기록: 누가·언제·어느 칸·전→후">변동 이력</button>`:""}${S.sedits&&S.sedits[sh.name]&&Object.keys(S.sedits[sh.name]).length?`<span class="pill">수기 입력 ${Object.keys(S.sedits[sh.name]).length}칸 반영</span><button class="btn sm" data-seact="xlsx">엑셀로 받기</button>`:""}`:""}
     </div>
     ${SE_SHEETS.includes(sh.name)?`<div class="wrap sfbar" id="sfbar"></div>`:""}
     ${sh.name===NOTE_SHEET?`<div class="wrap" id="ntPanel"></div>`:""}
@@ -4574,7 +4620,7 @@ async function openLoginLog(){ if(!can("members")) return; const h=document.getE
     h.querySelector("#llDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#llRe").onclick=()=>openLoginLog(); };
   draw(); }
 /* (12/9) 이력 조회 (마스터만): 계정별로 어느 탭에 들어가고 어떤 버튼을 눌렀는지 */
-const ACT_KINDS=[["탭 이동",["탭 이동"]],["납품카드 발행",["납품카드 발행"]],["출고 확정",["출고 확정","출고 확정 취소"]],["변경 이력 조회",["변경 이력 조회"]],["관리자 배차와 비교",["관리자 배차와 비교","비교 닫기"]],["배차 보기 바꿈",["프로그램 배차로 보기","관리자 배차로 보기"]],["납품계획 양식으로 보기",["납품계획 양식으로 보기","배차표로 보기"]],["엑셀 업로드",["엑셀 업로드"]],["엑셀·파일 받기",["엑셀 받기","파일 받기"]]];
+const ACT_KINDS=[["탭 이동",["탭 이동"]],["납품카드 발행",["납품카드 발행"]],["출고 확정",["출고 확정","출고 확정 취소"]],["변경 이력 조회",["변경 이력 조회"]],["관리자 배차와 비교",["관리자 배차와 비교","비교 닫기"]],["변동 이력 조회",["변동 이력 조회"]],["배차 보기 바꿈",["프로그램 배차로 보기","관리자 배차로 보기"]],["납품계획 양식으로 보기",["납품계획 양식으로 보기","배차표로 보기"]],["엑셀 업로드",["엑셀 업로드"]],["엑셀·파일 받기",["엑셀 받기","파일 받기"]]];
 async function readActLog(){ if(USE_API){ await actFlush(); const j=await api("actLogRead",{limit:3000}); if(!j.ok) return {err:j.error||"server"}; return {rows:j.rows||[],total:j.total||0}; }
   try{ return {rows:JSON.parse(localStorage.getItem("dispatch.actlog")||"[]").sort((a,b)=>b.at-a.at),local:true}; }catch(e){ return {rows:[],local:true}; } }
 async function openActLog(){ if(!can("members")) return; const h=document.getElementById("dlgHost"); AUTH.redrawMembers=null;
@@ -4667,7 +4713,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09w";
+const APP_VER="2026-12-09x";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
