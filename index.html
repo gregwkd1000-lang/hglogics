@@ -3596,7 +3596,6 @@ function renderPlan(m){
       const A=alcFor(d,P.date); return A?`<span class="chip ok" title="${esc(d.name.replace(/\n/g," "))} ${fmtDate(A.date)} 납품계획 파일로 계산">✓ ${nm} · ${fmtMD(A.date)} 납품계획</span>`:`<span class="chip miss" title="이 날짜 납품계획(ALC) 파일이 없어 재고 평균으로 계산 (부정확)">✕ ${nm} · 납품계획 없음</span>`; }).join("")}
       ${AUTH.db&&!USE_API?`<span class="chip" id="snapChip" title="날짜·납품처별 입력값과 프로그램·관리자 배차를 공유 저장소에 남김 → Claude가 파일 없이 분석">${esc(snapText())}</span>`:""}
       ${P.edited?`<span class="chip miss" title="표에서 직접 고친 수량이 저장돼 있음. 자동 계산으로 되돌리기를 누르면 새로 계산">✎ 손으로 고친 배차 보는 중</span>`:""}</div>
-    <div class="offbar"><b>오늘 쉬는 차량</b>${RULES.vehicles.map(v=>`<button type="button" class="btn sm${(P.off||[]).includes(String(v.no))?" on":""}" data-off="${esc(v.no)}" aria-pressed="${(P.off||[]).includes(String(v.no))}">${esc(v.no)}${v.driver?` <small>${esc(v.driver)}</small>`:""}</button>`).join("")}<span class="note">누르면 그 차가 맡은 차수를 배차 규칙의 "대신 차량"으로 바꿉니다 (이 날짜만)</span></div>
     ${S.cmpView&&P.manualAvail?`<div class="kkrow"><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>${S.formView?formCmpHTML(P):cmpHTML(P)}`:`<div class="kkrow"><p class="note">수량 칸을 고치면 파렛트와 적재 합계가 바로 다시 계산됩니다. 시각과 차량도 표에서 바로 바꿀 수 있습니다.</p><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>
     ${S.formView?formViewHTML(P):`<div class="dspwrap">${dispatchHTML(P,true)}</div>`}`}
     <p class="sflegend">표시: <i style="background:linear-gradient(225deg,#1A73E8 0 7px,#fff 7px);border:1px solid #ccc"></i>직접 수정한 칸(파란 숫자, 아래 줄은 자동 계산값) <i style="background:#FFFF00"></i>짜투리 파렛트 <i style="box-shadow:inset 0 0 0 3px #F5B800"></i>안전재고 미달(다음 차가 약 1시간 늦으면 결품) <i style="box-shadow:inset 0 0 0 3px #D93025"></i>결품 예상 · 칸에 마우스를 올리면 이유가 나옵니다 · 카톡 이미지에는 표시 안 됨</p>
@@ -3615,6 +3614,7 @@ function renderPlan(m){
       <td class="num">${fmtN(c.need)}</td><td class="num">${fmtN(c.unit)}</td><td class="num">${fmtN(M.wh[c.pn])}</td><td class="num"><b>${fmtN(tot)}</b></td></tr>`; }).join("")}
     </tbody></table></div>
     <p class="note" style="margin:0">목표 재고(회색 숫자) = 최근 10일 7시 재고 평균. 하루 사용량 = 최근 5일 (전날 재고 + 납품 − 다음날 재고) 평균. 명일 1차 = 하루 사용량 ÷ 오늘 차수.</p></section>
+    <section class="sec offsec"><h3>오늘 쉬는 차량 <small>이 날짜만 · 누르면 그 차가 맡은 차수를 배차 규칙의 "대신 차량"으로 바꿉니다</small></h3><div class="offbar">${RULES.vehicles.map(v=>`<button type="button" class="btn sm${(P.off||[]).includes(String(v.no))?" on":""}" data-off="${esc(v.no)}" aria-pressed="${(P.off||[]).includes(String(v.no))}">${esc(v.no)}${v.driver?` <small>${esc(v.driver)}</small>`:""}</button>`).join("")}</div></section>
   </div>`;
 }
 
@@ -4561,7 +4561,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09m";
+const APP_VER="2026-12-09n";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
