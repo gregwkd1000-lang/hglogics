@@ -424,6 +424,8 @@ body.gated>header,body.gated>main{display:none}
 .settabs button.memtab[aria-selected="true"]{color:#111;border-bottom-color:#17212b}
 .settabs button.logtab{background:#1E8E3E;color:#fff;border-radius:6px 6px 0 0}
 .settabs button.logtab[aria-selected="true"]{color:#fff;border-bottom-color:#0B5E2A}
+.settabs button.acttab{background:#7B3FE4;color:#fff;border-radius:6px 6px 0 0}
+.settabs button.acttab[aria-selected="true"]{color:#fff;border-bottom-color:#4A1FA0}
 .llbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .llbar select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg)}
 .llwrap{max-height:58vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
@@ -541,6 +543,19 @@ async function api(action,body){ if(action==="auth"||action==="initAdmin"||actio
   if(!r.ok) throw new Error("HTTP "+r.status); const j=await r.json(); SRV.online=true;
   if(j&&!j.ok&&j.error==="auth"&&!["auth","initAdmin","status","me"].includes(action)&&typeof srvExpired==="function") srvExpired();
   return j; }
+/* (12/9) 사용 이력: 어느 탭에 들어가고 어떤 버튼을 눌렀는지 → 서버 actlog 시트 (보기는 마스터만). 몇 초씩 모아서 한 번에 보냄 */
+var ACT={q:[],t:null,busy:false};
+function actLog(kind,what){ try{ if(typeof AUTH==="undefined"||!AUTH.me) return; const rec={at:Date.now(),kind:String(kind||""),what:String(what||"").slice(0,300)};
+    if(!USE_API){ const a=JSON.parse(localStorage.getItem("dispatch.actlog")||"[]"); a.push(Object.assign({name:AUTH.me.name,role:AUTH.me.role,device:devName()},rec)); localStorage.setItem("dispatch.actlog",JSON.stringify(a.slice(-3000))); return; }
+    ACT.q.push(rec); clearTimeout(ACT.t); ACT.t=setTimeout(actFlush,3000); }catch(e){ console.warn("actlog",e); } }
+function actPending(){ try{ return JSON.parse(localStorage.getItem("dispatch.actq")||"[]"); }catch(e){ return []; } }
+async function actFlush(){ if(ACT.busy||!USE_API||!SRV.token) return; const items=actPending().concat(ACT.q.splice(0)); if(!items.length) return; ACT.busy=true;
+  try{ const j=await api("actLog",{items:items.slice(0,100),agent:devName()}); if(!j.ok) throw new Error(j.error||"x"); const rest=items.slice(100); localStorage.setItem("dispatch.actq",JSON.stringify(rest)); if(rest.length) setTimeout(actFlush,1000); }
+  catch(e){ try{ localStorage.setItem("dispatch.actq",JSON.stringify(items.slice(-500))); }catch(_){} }   // 서버가 옛 Code.gs면 이 PC에 모아 두었다가 새 코드가 되면 보냄
+  finally{ ACT.busy=false; } }
+addEventListener("pagehide",()=>{ try{ if(!USE_API||!SRV.token) return; const items=actPending().concat(ACT.q.splice(0)); if(!items.length) return; localStorage.setItem("dispatch.actq",JSON.stringify(items.slice(-500)));
+  fetch(API,{method:"POST",keepalive:true,body:JSON.stringify({action:"actLog",token:SRV.token,items:items.slice(0,100),agent:devName()})}).then(r=>r.json()).then(j=>{ if(j&&j.ok) localStorage.setItem("dispatch.actq","[]"); }).catch(()=>{}); }catch(e){} });
+const actDay=()=>{ try{ const P=S.plan; return P&&P.date instanceof Date?`${fmtMD(P.date)} 배차`:""; }catch(e){ return ""; } };
 const srvCanWrite=()=>{ if(!USE_API||!SRV.token) return false; try{ return !!(AUTH.me&&AUTH.me.role!=="view"); }catch(e){ return false; } };
 function bufToB64(buf){ const u=new Uint8Array(buf); let s=""; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
 function b64ToBuf(b){ const s=atob(b); const u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u.buffer; }
@@ -938,7 +953,7 @@ async function outInsert(){ const P=S.plan; if(!P) return; if(!can("upload")){ t
     put(C.no,x.first?x.no:null); put(C.date,new Date(x.date.getFullYear(),x.date.getMonth(),x.date.getDate())); put(C.dest,x.dest); put(C.ton,x.ton); put(C.veh,x.veh); put(C.driver,x.driver); put(C.pn,x.pn); put(C.qty,x.qty); put(C.note,x.note); });
   reg[dk]=used; shareSet(outKey(),JSON.stringify(reg));
   try{ seRecalc(); S.analysis=null; S.analysis=analyze(S.book); }catch(e){ console.error(e); }
-  render(); const chk=outTabCheck(P.date); toast(`출고 확정: 출고 상세 ${used.length}줄 기입 (${used[0]+1}~${used[used.length-1]+1}행)${chk?` · 출고 탭 ${chk}`:""} · 위쪽 "재고 엑셀 받기"로 저장`,8000); }
+  actLog("출고 확정",`${fmtMD(P.date)} 배차 · 출고 상세 ${used.length}줄`); render(); const chk=outTabCheck(P.date); toast(`출고 확정: 출고 상세 ${used.length}줄 기입 (${used[0]+1}~${used[used.length-1]+1}행)${chk?` · 출고 탭 ${chk}`:""} · 위쪽 "재고 엑셀 받기"로 저장`,8000); }
 // 출고 탭(차량별 일자 수량·파렛트·횟수)이 출고 상세를 따라 다시 계산됐는지: 그 날짜 줄의 합계
 function outTabCheck(date){ const sh=S.book&&S.book.byName["출고"]; if(!sh) return ""; const dk=dayKey(date); for(let r=0;r<sh.R;r++){ const v=sh.raw[r][0]; if(v instanceof Date&&dayKey(v)===dk){ const n=k=>Number(sh.raw[r][k])||0; return `${fmtMD(date)} 합계 ${fmtN(n(1))}개 · ${fmtN(n(2))}파렛트 · ${fmtN(n(3))}회`; } } return ""; }
 // 넣은 출고 상세 취소: 프로그램이 그 날짜에 넣은 줄만 비움(손입력 줄은 그대로). 원래 빈칸이던 곳은 수기 입력 기록에서도 지움
@@ -953,7 +968,7 @@ async function outCancel(){ const P=S.plan; if(!P) return; if(!can("upload")){ t
   shareSet(seKey(),JSON.stringify(ed));
   const reg=outLoad(); delete reg[dayKey(P.date)]; shareSet(outKey(),JSON.stringify(reg));
   try{ S.book.fxDirty=true; seRecalc(); S.analysis=null; S.analysis=analyze(S.book); }catch(e){ console.error(e); }
-  render(); const chk=outTabCheck(P.date); toast(`${fmtMD(P.date)} 출고 확정 취소: 출고 상세 ${rows.length}줄 지움${chk?` · 출고 탭 ${chk}`:""}`,7000); }
+  actLog("출고 확정 취소",`${fmtMD(P.date)} 배차 · ${rows.length}줄 지움`); render(); const chk=outTabCheck(P.date); toast(`${fmtMD(P.date)} 출고 확정 취소: 출고 상세 ${rows.length}줄 지움${chk?` · 출고 탭 ${chk}`:""}`,7000); }
 function dialogBox(html,okLabel,w){ return new Promise(res=>{ const h=document.getElementById("dlgHost");
   h.innerHTML=`<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" style="max-width:${w||460}px">${html}<div class="acts"><button class="btn" id="dNo">취소</button><button class="btn primary" id="dYes">${esc(okLabel)}</button></div></div></div>`;
   const done=v=>{h.innerHTML="";res(v)}; h.querySelector("#dNo").onclick=()=>done(false); h.querySelector("#dYes").onclick=()=>done(true); h.querySelector("#dYes").focus(); }); }
@@ -1800,6 +1815,7 @@ function note(msg,ms){ if(BATCH) BATCH.push(msg); else toast(msg,ms); }
 async function handleFiles(list){
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 업로드할 수 없습니다"); return; }
   const files=[...(list||[])].filter(Boolean); if(!files.length) return;
+  actLog("엑셀 업로드",files.map(f=>f.name).join(", "));
   if(files.length===1) return handleFile(files[0]);
   toast(`엑셀 ${files.length}개를 읽는 중…`,120000);
   const items=[];
@@ -1953,7 +1969,8 @@ document.addEventListener("dragover",e=>e.preventDefault());
 document.addEventListener("drop",e=>{ e.preventDefault(); if(!e.target.closest(".drop")) handleFiles(e.dataTransfer.files); });
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-v],[data-act],[data-load],[data-del],[data-goto],[data-find]"); if(!t) return;
-  if(t.dataset.v){ S.view=t.dataset.v; document.getElementById("gq").value=""; render(); document.getElementById("main").scrollTop=0; document.querySelectorAll(".wrap").forEach(e=>e.scrollTop=0); window.scrollTo(0,0); return; }
+  if(t.dataset.v){ if(t.dataset.v!==S.view&&(t.classList.contains("tab")||t.classList.contains("chip"))){ const lb=t.dataset.v.startsWith("s:")?t.dataset.v.slice(2):[...t.childNodes].filter(n=>!(n.classList&&n.classList.contains("n"))).map(n=>n.textContent).join("").trim(); actLog("탭 이동",lb); }
+    S.view=t.dataset.v; document.getElementById("gq").value=""; render(); document.getElementById("main").scrollTop=0; document.querySelectorAll(".wrap").forEach(e=>e.scrollTop=0); window.scrollTo(0,0); return; }
   if(t.dataset.find){ e.preventDefault(); const gq=document.getElementById("gq"); gq.value=t.dataset.find; S.view="search"; render(); return; }
   if(t.dataset.goto){ const q=document.getElementById("gq").value.trim(); S.filter[t.dataset.goto]=q; S.view="s:"+t.dataset.goto; render(); return; }
   if(t.dataset.load){ const u=S.uploads.find(x=>x.id===t.dataset.load); if(u){ (async()=>{ if(!(await ensureBuf([u],"재고 파일"))) return; setActive(u); toast(`${u.name} 데이터로 전환했습니다.`); })(); } return; }
@@ -3407,6 +3424,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     <div style="max-height:50vh;overflow:auto"><table class="mini" style="margin:0"><thead><tr><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th></tr></thead><tbody>${pick.map(c=>`<tr><td>${esc(String(c.d.short||c.d.key))} ${esc(c.t.label)}</td><td>${esc(c.card.factory)}</td><td style="white-space:nowrap">${esc(c.card.depDate)} ${esc(c.card.depTime)} → ${esc(c.card.arrDate)} ${esc(c.card.arrTime)}</td><td>${c.card.items.map(it=>`${esc(it.itemNo)} ${fmtN(it.qty)}개`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
     <p style="margin:0"><b>총 ${pick.length}장</b> · 품목 ${tot}줄</p>`,`${pick.length}장 발행`,760);
   if(!ok) return;
+  actLog("납품카드 발행",`${fmtMD(P.date)} 배차 · ${pick.length}장 (${pick.map(c=>`${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label}`).join(", ")})`);
   const sigOf={}; pick.forEach(c=>{ sigOf[c.card.id]=c.sig; cardPut(P.date,c.card.id,{status:"sending",msg:"",sig:c.sig}); });
   S.cardBusy=true; S.cardSel=new Set(); cardRedraw(); const res={filled:0,created:0,error:0,cancelled:0};
   try{ await issueDeliveryCards(pick.map(c=>c.card),d=>{ const st=d.status; if(res[st]!=null) res[st]++; cardPut(P.date,d.cardId,{status:st,msg:d.message||"",sig:sigOf[d.cardId]||null}); cardRedraw(); });
@@ -3964,6 +3982,7 @@ async function exportAllPlanXlsx(){
 document.addEventListener("change",e=>{ const t=e.target; if(t.closest&&t.closest("#pxSel")) S._pxPick=[...document.querySelectorAll("#pxSel input:checked")].map(x=>Number(x.value)); });
 document.addEventListener("click",e=>{ const a=e.target.closest&&e.target.closest("[data-pxall]"); if(!a) return; e.preventDefault(); document.querySelectorAll("#pxSel input").forEach(x=>x.checked=a.dataset.pxall==="1"); S._pxPick=[...document.querySelectorAll("#pxSel input:checked")].map(x=>Number(x.value)); });
 async function saveFile(blob,filename){
+  actLog(/\.xls[xm]?$/i.test(filename)?"엑셀 받기":"파일 받기",filename);
   let dl=null; try{ dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null; }catch(e){ dl=null; }
   if(dl){ try{ await dl.save({filename,data:blob}); toast("저장했습니다."); }catch(e){ if(!(e&&e.code==="declined")) toast("이 화면에서는 파일 저장이 안 됩니다."); } return; }
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click();
@@ -4164,11 +4183,11 @@ document.addEventListener("click",async e=>{
     if(cb.dataset.calibClose!=null){ delete S.calib[Number(cb.dataset.calibClose)]; render(); return; } }
   const t=e.target.closest("[data-ract],[data-pact]"); if(!t) return;
   if(t.dataset.pact){ const a=t.dataset.pact;
-    if(a==="cmpView"){ S.cmpView=!S.cmpView; render(); return; }
-    if(a==="formView"){ S.formView=!S.formView; try{ LS.set("dispatch.formView",S.formView?"1":""); }catch(e){} render(); return; }
+    if(a==="cmpView"){ S.cmpView=!S.cmpView; actLog(S.cmpView?"관리자 배차와 비교":"비교 닫기",actDay()); render(); return; }
+    if(a==="formView"){ S.formView=!S.formView; actLog(S.formView?"납품계획 양식으로 보기":"배차표로 보기",actDay()); try{ LS.set("dispatch.formView",S.formView?"1":""); }catch(e){} render(); return; }
     if(a==="chgView"){ chgDialog(S.plan); return; }
-    if(a==="manualToggle"){ const on=!(S.plan&&S.plan.manualOn); try{ localStorage.setItem("dispatch.useManual",on?"1":"0"); }catch(_){} clearPlans(true); S.plan=null; render(); toast(on?"관리자 납품계획 그대로 보여 줍니다":"프로그램이 계산한 배차를 보여 줍니다"); return; }
-    if(a==="chglog"){ openChgLog(); return; }
+    if(a==="manualToggle"){ const on=!(S.plan&&S.plan.manualOn); actLog(on?"관리자 배차로 보기":"프로그램 배차로 보기",actDay()); try{ localStorage.setItem("dispatch.useManual",on?"1":"0"); }catch(_){} clearPlans(true); S.plan=null; render(); toast(on?"관리자 납품계획 그대로 보여 줍니다":"프로그램이 계산한 배차를 보여 줍니다"); return; }
+    if(a==="chglog"){ actLog("변경 이력 조회",actDay()); openChgLog(); return; }
     if(a==="planSave"){ planSave(); return; }
     if(a==="planDiscard"){ planDiscard(); return; }
     if(a==="regen"){ planRegen(); return; }
@@ -4516,9 +4535,9 @@ function openMembers(){ if(!can("members")) return; const h=document.getElementB
   draw(); }
 /* (12/9) 설정: [회원 관리] [로그인 이력] 탭 */
 function setHead(tab){ return `<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">설정</h3><span class="spacer"></span><button class="btn sm" id="mX">닫기</button></div>
-  <div class="settabs" role="tablist">${[...(can("members")?[["members","회원 관리"],["logins","로그인 이력"]]:[]),["pw","비밀번호 변경"]].map(([k,t])=>`<button type="button" role="tab" data-settab="${k}" aria-selected="${tab===k}"${({pw:' class="pwtab"',members:' class="memtab"',logins:' class="logtab"'})[k]||""}>${t}</button>`).join("")}</div>`; }
+  <div class="settabs" role="tablist">${[...(can("members")?[["members","회원 관리"],["logins","로그인 이력"],["acts","이력 조회"]]:[]),["pw","비밀번호 변경"]].map(([k,t])=>`<button type="button" role="tab" data-settab="${k}" aria-selected="${tab===k}"${({pw:' class="pwtab"',members:' class="memtab"',logins:' class="logtab"',acts:' class="acttab"'})[k]||""}>${t}</button>`).join("")}</div>`; }
 function setHeadWire(h){ h.querySelector("#mX").onclick=()=>{ h.innerHTML=""; AUTH.redrawMembers=null; };
-  h.querySelectorAll("[data-settab]").forEach(b=>b.onclick=()=>{ if(b.getAttribute("aria-selected")==="true") return; if(b.dataset.settab==="logins") openLoginLog(); else if(b.dataset.settab==="pw") openMyPw(); else openMembers(); }); }
+  h.querySelectorAll("[data-settab]").forEach(b=>b.onclick=()=>{ if(b.getAttribute("aria-selected")==="true") return; if(b.dataset.settab==="logins") openLoginLog(); else if(b.dataset.settab==="acts") openActLog(); else if(b.dataset.settab==="pw") openMyPw(); else openMembers(); }); }
 /* 로그인 이력 기록 (서버를 안 쓰는 화면: 공유 저장소 또는 이 브라우저) */
 async function logLoginLocal(name,role,kind){ const rec={at:Date.now(),name:String(name||""),role:role||"",kind,device:devName()};
   try{ if(AUTH.db){ await AUTH.db.collection("loginlog").doc("L"+rec.at+Math.random().toString(36).slice(2,6)).set(rec); return; } }catch(e){ console.warn("loginlog",e); }
@@ -4553,6 +4572,34 @@ async function openLoginLog(){ if(!can("members")) return; const h=document.getE
   const draw=()=>{ h.innerHTML=shell(body()); setHeadWire(h);
     h.querySelector("#llName").onchange=e=>{ st.name=e.target.value; draw(); }; h.querySelector("#llKind").onchange=e=>{ st.kind=e.target.value; draw(); };
     h.querySelector("#llDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#llRe").onclick=()=>openLoginLog(); };
+  draw(); }
+/* (12/9) 이력 조회 (마스터만): 계정별로 어느 탭에 들어가고 어떤 버튼을 눌렀는지 */
+const ACT_KINDS=[["탭 이동",["탭 이동"]],["납품카드 발행",["납품카드 발행"]],["출고 확정",["출고 확정","출고 확정 취소"]],["변경 이력 조회",["변경 이력 조회"]],["관리자 배차와 비교",["관리자 배차와 비교","비교 닫기"]],["배차 보기 바꿈",["프로그램 배차로 보기","관리자 배차로 보기"]],["납품계획 양식으로 보기",["납품계획 양식으로 보기","배차표로 보기"]],["엑셀 업로드",["엑셀 업로드"]],["엑셀·파일 받기",["엑셀 받기","파일 받기"]]];
+async function readActLog(){ if(USE_API){ await actFlush(); const j=await api("actLogRead",{limit:3000}); if(!j.ok) return {err:j.error||"server"}; return {rows:j.rows||[],total:j.total||0}; }
+  try{ return {rows:JSON.parse(localStorage.getItem("dispatch.actlog")||"[]").sort((a,b)=>b.at-a.at),local:true}; }catch(e){ return {rows:[],local:true}; } }
+async function openActLog(){ if(!can("members")) return; const h=document.getElementById("dlgHost"); AUTH.redrawMembers=null;
+  const shell=body=>`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="설정">${setHead("acts")}${body}</div></div>`;
+  h.innerHTML=shell(`<p class="note">이력을 불러오는 중…</p>`); setHeadWire(h);
+  let R; try{ R=await readActLog(); }catch(e){ R={err:"net"}; }
+  if(!h.querySelector('[data-settab="acts"][aria-selected="true"]')) return;
+  if(R.err){ h.innerHTML=shell(R.err==="action"?`<div class="note" style="line-height:1.6"><b style="color:#D93025">공유 서버(구글 Apps Script)를 새 코드로 바꿔야 이력이 기록·조회됩니다.</b><br>
+      Apps Script 편집기 → 코드 전체를 새 <b>Code.gs</b>로 바꿔 붙여 넣기 → 저장 → <b>배포 → 배포 관리 → 연필(수정) → 버전: 새 버전 → 배포</b>.<br>그 전까지 누른 기록은 각 PC에 모아 두었다가 새 코드가 되면 서버로 보냅니다.</div>`:`<p class="note">이력을 불러오지 못했습니다: ${esc(srvMsg({error:R.err}))}</p>`); setHeadWire(h); return; }
+  const rows=R.rows||[]; const names=[...new Set(rows.map(r=>r.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko"));
+  const st={name:"",kind:"",days:"7"}; const wd=d=>"일월화수목금토"[d.getDay()]; const p2=n=>String(n).padStart(2,"0");
+  const body=()=>{ const since=st.days?Date.now()-Number(st.days)*864e5:0; const ks=st.kind?(ACT_KINDS.find(k=>k[0]===st.kind)||[,[]])[1]:null;
+    const L=rows.filter(r=>(!st.name||r.name===st.name)&&(!since||r.at>=since)&&(!ks||ks.includes(r.kind))); let last="", tr="";
+    L.forEach(r=>{ const d=new Date(r.at); const dk=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} (${wd(d)})`;
+      if(dk!==last){ last=dk; tr+=`<tr class="day"><td colspan="6">${dk}</td></tr>`; }
+      tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.name||"")}</b></td><td>${esc(ROLE_KO[r.role]||r.role||"")}</td><td><b>${esc(r.kind||"")}</b></td><td style="white-space:normal;min-width:220px">${esc(r.what||"")}</td><td class="dev">${esc(r.device||"")}</td></tr>`; });
+    return `<div class="llbar"><select id="alName" aria-label="이름"><option value="">이름 전체</option>${names.map(n=>`<option ${st.name===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
+      <select id="alKind" aria-label="구분"><option value="">구분 전체</option>${ACT_KINDS.map(([k])=>`<option ${st.kind===k?"selected":""}>${esc(k)}</option>`).join("")}</select>
+      <select id="alDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option><option value="" ${st.days===""?"selected":""}>전체</option></select>
+      <span class="note">${L.length}건${R.total&&R.total>rows.length?` (최근 ${rows.length}건만 불러옴 · 전체 ${R.total}건)`:""}</span><span class="spacer"></span><button class="btn sm" id="alRe">새로고침</button></div>
+      <div class="llwrap">${L.length?`<table class="lltab"><thead><tr><th>시각</th><th>이름</th><th>권한</th><th>한 일</th><th>내용</th><th>기기 · 브라우저</th></tr></thead><tbody>${tr}</tbody></table>`:`<p class="note" style="padding:10px">기록이 없습니다. (12/9 이 기능을 넣은 뒤부터 기록됩니다)</p>`}</div>
+      <p class="note" style="margin:6px 0 0">기록하는 것: 탭 이동 · 납품카드 발행 · 출고 확정(취소) · 변경 이력 조회 · 관리자 배차와 비교 · 프로그램/관리자 배차로 보기 · 납품계획 양식으로 보기 · 엑셀 업로드 · 엑셀 받기${R.local?" · <span class=\"warnc\">공유 서버를 안 써서 이 브라우저 기록만 보입니다</span>":""}</p>`; };
+  const draw=()=>{ h.innerHTML=shell(body()); setHeadWire(h);
+    h.querySelector("#alName").onchange=e=>{ st.name=e.target.value; draw(); }; h.querySelector("#alKind").onchange=e=>{ st.kind=e.target.value; draw(); };
+    h.querySelector("#alDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#alRe").onclick=()=>openActLog(); };
   draw(); }
 /* 서버 모드: 회원 등록·권한·삭제·비밀번호 → 서버가 확인하고 저장 */
 async function memOp(action,body){ try{ const j=await api(action,body); if(j.ok){ const l=await api("listUsers",{}); if(l.ok) AUTH.members=l.users; } return j; }catch(e){ console.error(e); return {ok:false,error:"net"}; } }
@@ -4620,7 +4667,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09v";
+const APP_VER="2026-12-09w";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
