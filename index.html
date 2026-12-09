@@ -2036,7 +2036,7 @@ let rsT; window.addEventListener("resize",()=>{ clearTimeout(rsT); rsT=setTimeou
    자동 배차
    ===================================================================== */
 const DEFAULT_RULES = {
-  ver:43,
+  ver:44,
   kakao:{head:"강호, 진우, 에프유, 에프유 RG3, 1공장, 정명, 3공장",body:"강호, 1공장, 진우, 정명, 3공장, 에프유, 에프유 RG3",extra:"1공장"},
   vehicles:[
     {no:"5516",driver:"박무성",ton:"5톤",cap:12,color:"#FFFF00"},
@@ -2045,19 +2045,19 @@ const DEFAULT_RULES = {
     {no:"2446",driver:"배경욱",ton:"5톤",cap:12,color:"#92D050"}
   ],
   dests:[
-    {name:"강호산업\n(1공장)",key:"강호",short:"강호",order:"pn",method:"alc",alcMode:"front",mergeLast:1,askPal:1,firstLightN:240,cover1:5,nextSlots:1.5,nextBuf:3,weekendAvg:true,fillTrucks:true,fillTo:23,fillMinItems:3,prefill:false,spareHabit:0.8,spareHabitMin:20,
+    {name:"강호산업\n(1공장)",key:"강호",short:"강호",order:"pn",method:"alc",alcMode:"front",mergeLast:1,askPal:1,firstLightN:240,cover1:5,nextSlots:1.5,nextBuf:3,weekendAvg:true,fillTrucks:true,fillTo:23,fillMinItems:5,prefill:false,spareHabit:0.8,spareHabitMin:20,
       parts:[["Y01","36600-2BEA0"],["Y02","36600-2BEA1"],["Y03","36600-2BEB0"],["Y04","36600-2BEC0"],["Y05","36600-2BED0"],["Y06","36600-2BEE0"],["Y07","36600-2BEB1"],["Y08","36600-2BEE1"],["Y09","36600-2BEC1"],["Y10","36600-2BEB2"],["Y11","36600-2BEB3"],["Y12","36600-2BEF0"],["Y13","36600-2BEF1"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:00",veh:"5516",alt:"3252",cover:5},{label:"2차",time:"16:00",veh:"5516",alt:"2446",cover:99},{label:"3차",time:"21:00",veh:"5516",alt:"2446",cover:99,spare:true}]},
-    {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:3,smallKeep:1,cover1:5,nextSlots:1.75,nextBuf:4,weekendAvg:true,clearIdle:false,noBufIdle:true,
+    {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:3,smallKeep:1,cover1:5,nextSlots:1.75,nextBuf:3,weekendAvg:true,clearIdle:false,noBufIdle:true,
       parts:[["K01","36600-3DAW0"],["K03","36600-3DBW0"],["K04","36600-3DCW0"],["K05","36600-3DEW0"],["K07","36600-3DBW1"],["K08","36600-2UNW0"],["K09","36600-2UNX0"],["K11","36600-2UNY0"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:30",veh:"5451",cover:5},{label:"2차",time:"17:00",veh:"3252",cover:99}]},
     {name:"정명산업",key:"정명",short:"정명",order:"pn",method:"alc",alcMode:"deadline",maxPal:8,fillFirst:false,nextSlots:1.5,nextBuf:8,weekendAvg:true,evenSpread:true,evenLate:true,oneTripMax:8,
       parts:[["HP01","36600-3WAA0"],["HP02","36600-3WAA5"],["HP03","36600-3WAB0"],["HR01","36600-3WCA0"],["HR02","36600-3WCA5"],["HR03","36600-3WCB0"],["HR04","36600-3WCB5"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:30",veh:"5451",cover:6,note:"1직 1번째 타임"},{label:"2차",time:"17:00",veh:"5451",cover:99,note:"2직 1번째 타임"}]},
-    {name:"3공장",key:"3공장",short:"3공장",order:"alc",method:"alc",alcMode:"deadline",jitT:2,maxPal:4,habit:true,habitDays:14,fillFirst:false,levelAll:true,evenSpread:true,nextSlots:1.5,nextBuf:4,nextCover:3,nextRoundDown:false,nextCapHard:true,nextTarget:3,nextTargetMax:3,prefill:false,
+    {name:"3공장",key:"3공장",short:"3공장",order:"alc",method:"alc",alcMode:"deadline",jitT:3,maxPal:4,habit:true,habitDays:14,fillFirst:false,levelAll:true,evenSpread:true,nextSlots:1.5,nextBuf:4,nextCover:3,nextRoundDown:true,weekendAvg:true,nextCapHard:true,nextTarget:3,nextTargetMax:3,prefill:false,
       parts:[["DNA","36600-2BBA4"],["DNB","36600-2BBA5"],["DNG","36600-2BBA6"],["DNC","36600-2BBG0"],["DNF","36600-2BBG1"],["DNH","36600-2BBH0"],["DNJ","36600-2BBJ0"],["DNK","36600-2BBK0"],["DNL","36600-2BBL0"],["JQ1","36600-2BJA0"],["JQ2","36600-2BJB0"],["Y15","36600-2BEF3"]].map(([alc,pn])=>({pn,alc,hl:alc==="JQ1"})),
       trips:[{label:"1차",time:"07시",veh:"2446",cover:2,note:"1직 1번째 타임"},{label:"2차",time:"11시",veh:"2446",cover:3,note:"1직 3번째 타임"},{label:"3차",time:"14시",veh:"5516",alt:"3252",cover:4,note:"1직 4번째 타임"},{label:"4차",time:"17시",veh:"5516",alt:"2446",cover:6,note:"2직 2번째 타임"},{label:"5차",time:"21시",veh:"5516",alt:"2446",cover:99,note:"2직 3번째 타임"},{label:"명일 1차",time:"07시",veh:"2446",next:true}]},
-    {name:"에프유",key:"에프유",short:"에프유",order:"pn",method:"alc",alcMode:"deadline",balance:0,balanceSkip1:true,maxPal:8,askPal:1,firstTol:3,spareTol:-4,spareAuto:true,evenLate:true,showEmpty:true,oneBefore:true,fillFirst:false,levelAll:true,evenSpread:true,smallTrip:"2차",nextSlots:1,nextCover:2,nextAddBuf:6,nextTol:0,nextTarget:7,nextTargetMax:8,
+    {name:"에프유",key:"에프유",short:"에프유",order:"pn",method:"alc",alcMode:"deadline",balance:0,balanceSkip1:true,maxPal:8,askPal:1,firstTol:3,spareTol:-4,spareAuto:true,evenLate:true,showEmpty:true,oneBefore:true,fillFirst:false,levelAll:true,evenSpread:true,smallTrip:"2차",nextSlots:1,nextCover:2,nextAddBuf:6,nextTol:0,nextTarget:7,nextTargetMax:7,weekendAvg:true,
       parts:[["HP2","36600-3DAJ1"],["C31","36600-3DCJ0"],["C32","36600-3DCJ1"],["C33","36600-3DCJ2"],["C34","36600-3DDJ0"],["C35","36600-3DDJ1"],["C36","36600-3DDJ5"],["E50","36600-3DNJ0"],["E51","36600-3DNJ1"],["E52","36600-3DNJ2"],["E53","36600-3DNJ3"],["E54","36600-3DNJ5"],["E55","36600-3DNJ6"],["E56","36600-3DPJ0"],["E57","36600-3DPJ1"],["E58","36600-3DRJ0"],["E59","36600-3DRJ1"],["E60","36600-3DRJ2"],["E61","36600-3DRJ3"],["E62","36600-3DPJ2"],["E63","36600-3DPJ3"],["HPA","36600-2UCA0"],["HPB","36600-2UCC0"],["HPC","36600-2UCE0"],["HPD","36600-2UCF0"]].map(([alc,pn])=>({pn,alc,hl:alc==="HPB",...(/^E5[0-5]$/.test(alc)?{stop:true}:{})})),
       trips:[{label:"1차",time:"06시",veh:"2446",cover:3},{label:"2차",time:"11시",veh:"3252",cover:4},{label:"3차",time:"13시",veh:"3252",cover:6},{label:"4차",time:"14시 30분",veh:"3252",cover:7},{label:"5차",time:"19시 30분",veh:"3252",cover:99},{label:"6차",time:"21시",veh:"3252",cover:99,spare:true},{label:"명일 1차",time:"06시",veh:"2446",next:true}]}
     // 에프유 RG3 HEV HPCU: 재고 파일 고객사 재고에서 "에프유 (P511)" 칸으로 따로 관리, 하차 위치·차량이 달라 따로 배차
@@ -2157,6 +2157,13 @@ if(RULES.ver<41){ RULES.dests.forEach(d=>(d.trips||[]).forEach(t=>{ const f=TIME
 // 12/8 강호 최근 3차 습관 (46일 칸 48.5→48.7%, 차수 횟수 32→37/43일, 12/7 4/11→9/11칸)
 if(RULES.ver<42){ RULES.dests.forEach(d=>{ if(d.key==="강호"&&d.spareHabit==null){ d.spareHabit=0.8; d.spareHabitMin=20; } }); RULES.ver=42; saveRules(); }
 if(RULES.ver<43){ RULES.dests.forEach(d=>{ if(d.key==="진우"&&d.noBufIdle==null) d.noBufIdle=true; }); RULES.ver=43; saveRules(); }
+/* (12/9) 고객사별 규칙 값 한 개씩 43일 검증 → 칸·품번 하루합계 둘 다 오르고 앞·뒤 절반 모두 안 떨어진 것만 (손으로 바꾼 값은 그대로) */
+if(RULES.ver<44){ RULES.dests.forEach(d=>{
+    if(d.key==="강호"&&d.fillMinItems===3) d.fillMinItems=5;                                   // 48.7→49.1% · 합계 52.6→54.6%
+    if(d.key==="진우"&&d.nextBuf===4) d.nextBuf=3;                                             // 62.5→63.6% · 77.0%
+    if(d.key==="3공장"){ if(d.jitT===2) d.jitT=3; if(d.nextRoundDown===false) d.nextRoundDown=true; if(d.weekendAvg==null) d.weekendAvg=true; }   // 49.7→54.6% · 73.7→76.5%
+    if(d.key==="에프유"){ if(d.nextTargetMax===8) d.nextTargetMax=7; if(d.weekendAvg==null) d.weekendAvg=true; } });   // 37.1→37.7% · 61.4→63.5%
+  RULES.ver=44; saveRules(); }
 const dayKey = d => d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
 const fmtTitleDate = d => `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${"일월화수목금토"[d.getDay()]}요일`;
 const vehOf = no => RULES.vehicles.find(v=>v.no===String(no));
@@ -4713,7 +4720,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09x";
+const APP_VER="2026-12-09y";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
