@@ -420,6 +420,10 @@ body.gated>header,body.gated>main{display:none}
 .outwait{color:#B3261E;font-weight:600;font-size:12.5px}
 .settabs button.pwtab{background:#FEE500;color:#222;border-radius:6px 6px 0 0}
 .settabs button.pwtab[aria-selected="true"]{color:#111;border-bottom-color:#B89B00}
+.settabs button.memtab{background:#fff;color:#17212b;border:1px solid #b9c3ce;border-bottom:2px solid transparent;border-radius:6px 6px 0 0}
+.settabs button.memtab[aria-selected="true"]{color:#111;border-bottom-color:#17212b}
+.settabs button.logtab{background:#1E8E3E;color:#fff;border-radius:6px 6px 0 0}
+.settabs button.logtab[aria-selected="true"]{color:#fff;border-bottom-color:#0B5E2A}
 .llbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .llbar select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg)}
 .llwrap{max-height:58vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
@@ -4512,7 +4516,7 @@ function openMembers(){ if(!can("members")) return; const h=document.getElementB
   draw(); }
 /* (12/9) 설정: [회원 관리] [로그인 이력] 탭 */
 function setHead(tab){ return `<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">설정</h3><span class="spacer"></span><button class="btn sm" id="mX">닫기</button></div>
-  <div class="settabs" role="tablist">${[...(can("members")?[["members","회원 관리"],["logins","로그인 이력"]]:[]),["pw","비밀번호 변경"]].map(([k,t])=>`<button type="button" role="tab" data-settab="${k}" aria-selected="${tab===k}"${k==="pw"?' class="pwtab"':""}>${t}</button>`).join("")}</div>`; }
+  <div class="settabs" role="tablist">${[...(can("members")?[["members","회원 관리"],["logins","로그인 이력"]]:[]),["pw","비밀번호 변경"]].map(([k,t])=>`<button type="button" role="tab" data-settab="${k}" aria-selected="${tab===k}"${({pw:' class="pwtab"',members:' class="memtab"',logins:' class="logtab"'})[k]||""}>${t}</button>`).join("")}</div>`; }
 function setHeadWire(h){ h.querySelector("#mX").onclick=()=>{ h.innerHTML=""; AUTH.redrawMembers=null; };
   h.querySelectorAll("[data-settab]").forEach(b=>b.onclick=()=>{ if(b.getAttribute("aria-selected")==="true") return; if(b.dataset.settab==="logins") openLoginLog(); else if(b.dataset.settab==="pw") openMyPw(); else openMembers(); }); }
 /* 로그인 이력 기록 (서버를 안 쓰는 화면: 공유 저장소 또는 이 브라우저) */
@@ -4616,7 +4620,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09u";
+const APP_VER="2026-12-09v";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
