@@ -372,6 +372,7 @@ table.fc{margin-top:0}
 .cmpimg .dt .cdf{background-color:#FFD2A8}
 .cmpimg .cmpkey{box-shadow:none!important;border:1px solid #888}
 .cmpimg details>summary{display:block;font-weight:600;margin:6px 0 2px}
+.cmpimg .mwhy{display:none!important}
 .cmpimg .cmplist ul{margin:0;padding-left:18px}
 .imgdlg{width:min(1100px,100%);max-width:100%;height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;overflow:hidden;min-width:0}
 .imgdlg > *{flex:0 0 auto;min-width:0}
@@ -602,11 +603,11 @@ async function ensureBuf(list,what){ const miss=list.filter(u=>u&&!u.buf); if(!m
   await Promise.all(Array.from({length:Math.min(6,miss.length)},worker));
   document.getElementById("toastHost").innerHTML=""; if(bad){ toast(`${bad}개 파일을 받지 못했습니다. 인터넷 확인 후 다시 눌러 주세요`,5000); return false; } return true; }
 /* 서버의 규칙·배차 수정본·고친 이유를 이 브라우저 사본으로 받음. 규칙이 바뀌었으면 true */
-async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor"]}); if(!j.ok) throw new Error(j.error);
+async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor","dispatch.mwhy."]}); if(!j.ok) throw new Error(j.error);
   const st=j.states||{}; let rulesChanged=false, edits=false;
   Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]).forEach(k=>localStorage.removeItem(k));
   Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return;
-    if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor") LS.set(k,v); });
+    if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor"||k.startsWith("dispatch.mwhy.")) LS.set(k,v); });
   return {rulesChanged,states:st,edits}; }
 
 /* ---------- 상태 ---------- */
@@ -2871,10 +2872,42 @@ async function logEdit(dI,rI,ti){ try{ const P=S.plan; if(!P) return; const d=P.
   const a=Number(r.auto[ti])||0, b=Number(r.qty[ti])||0; const dk=P.date instanceof Date?dayKey(P.date):String(P.date);
   const id="e"+dk+"_"+fnv(`${d.key||d.name}|${r.alc||r.pn}|${ti}`);
   const rec={date:dk,dest:d.key||d.name.replace(/\n/g," "),alc:r.alc||"",pn:r.pn||"",trip:d.trips[ti]?d.trips[ti].label:String(ti),auto:a,manual:b,unit:r.unit||1,reason:(r.why||{})[ti]||"",by:AUTH.me?AUTH.me.name:"",at:Date.now()};
-  if(USE_API){ if(srvCanWrite()){ const k="dispatch.editlog."+id; if(a===b) shareDel(k); else shareSet(k,JSON.stringify(rec)); } return; }
+  if(USE_API){ if(srvCanWrite()){ const k="dispatch.editlog."+id; if(a===b) shareDel(k); else { LS.set(k,JSON.stringify(rec)); api("setState",{key:k,value:JSON.stringify(rec)}).catch(e=>console.warn("editlog",e)); } } return; }   // (12/9) SRV.st에 안 넣음: 1분 확인(stamp)이 editlog를 빼고 보내서 매번 '바뀜'으로 잘못 봄
   if(AUTH.db){ const ref=AUTH.db.collection("editlog").doc(id); if(a===b) await ref.delete(); else await ref.set(rec); }
   else { const all=JSON.parse(localStorage.getItem("dispatch.editlog")||"{}"); if(a===b) delete all[id]; else all[id]=rec; localStorage.setItem("dispatch.editlog",JSON.stringify(all)); }
 }catch(e){ console.error(e); } }
+/* (12/9) 배차표 수기 변경 이력: 한 번 바꿀 때마다 한 줄씩 (누가·언제·어느 칸·전→후·이유). 서버 상태 dispatch.editlog.h.<배차날짜>.<시각> (1분 확인에는 안 섞임) */
+function chgLog(ev){ try{ const P=S.plan; const day=P&&P.date instanceof Date?dayKey(P.date):""; const rec=Object.assign({day,by:AUTH.me?AUTH.me.name:"",at:Date.now()},ev);
+    if(USE_API){ if(srvCanWrite()){ const k=`dispatch.editlog.h.${day}.${rec.at}_${Math.random().toString(36).slice(2,6)}`; api("setState",{key:k,value:JSON.stringify(rec)}).catch(e=>console.warn("chglog",e)); } return; }
+    const all=JSON.parse(localStorage.getItem("dispatch.chglog")||"[]"); all.push(rec); while(all.length>3000) all.shift(); localStorage.setItem("dispatch.chglog",JSON.stringify(all)); }catch(e){ console.error(e); } }
+function chgCell(d,r,t,kind,from,to,extra){ const P=S.plan; const D=P&&P.dests[d], row=D&&D.rows[r]; if(!row) return;
+  chgLog(Object.assign({dest:String(D.short||D.key||D.name).replace(/\n/g," "),item:row.alc||row.pn,pn:row.pn||"",trip:D.trips[t]?D.trips[t].label:"",kind,from,to,auto:row.auto?Number(row.auto[t])||0:null,why:(row.why||{})[t]||""},extra||{})); }
+async function readChgLog(){ if(USE_API){ const j=await api("getStates",{prefixes:["dispatch.editlog.h."]}); if(!j.ok) throw new Error(j.error||"getStates");
+    return Object.values(j.states||{}).map(x=>{ try{ return JSON.parse(x.value); }catch(e){ return null; } }).filter(Boolean); }
+  try{ return JSON.parse(localStorage.getItem("dispatch.chglog")||"[]"); }catch(e){ return []; } }
+async function openChgLog(){ const h=document.getElementById("dlgHost");
+  const shell=body=>`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="변경 이력"><div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">배차표 변경 이력</h3><span class="spacer"></span><button class="btn sm" id="chX">닫기</button></div>${body}</div></div>`;
+  const wire=()=>{ h.querySelector("#chX").onclick=()=>{ h.innerHTML=""; }; };
+  h.innerHTML=shell(`<p class="note">변경 이력을 불러오는 중…</p>`); wire();
+  let rows; try{ rows=(await readChgLog()).sort((a,b)=>b.at-a.at); }catch(e){ h.innerHTML=shell(`<p class="note">변경 이력을 불러오지 못했습니다: ${esc(String(e&&e.message||e))}</p>`); wire(); return; }
+  const names=[...new Set(rows.map(r=>r.by).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")), dests=[...new Set(rows.map(r=>r.dest).filter(Boolean))];
+  const st={by:"",dest:"",days:"30"}; const p2=n=>String(n).padStart(2,"0"); const wd=d=>"일월화수목금토"[d.getDay()];
+  const fd=k=>{ const x=String(k||""); return x.length===8?`${+x.slice(4,6)}/${+x.slice(6)}`:x; };
+  const what=r=>r.kind==="qty"?`수량 ${fmtN(r.from)} → <b>${fmtN(r.to)}</b>${r.auto!=null?` <span class="note">(자동 ${fmtN(r.auto)})</span>`:""}`:r.kind==="why"?`이유 ${r.from?esc(r.from):"없음"} → <b>${r.to?esc(r.to):"없음"}</b>`:r.kind==="veh"?`차량 ${esc(r.from||"")} → <b>${esc(r.to||"")}</b>`:r.kind==="time"?`시각 ${esc(r.from||"")} → <b>${esc(r.to||"")}</b>`:r.kind==="regen"?`<b>고친 내용 지우고 자동 계산</b>`:esc(r.kind||"");
+  const body=()=>{ const since=st.days?Date.now()-Number(st.days)*864e5:0;
+    const L=rows.filter(r=>(!st.by||r.by===st.by)&&(!st.dest||r.dest===st.dest)&&(!since||r.at>=since)); let last="", tr="";
+    L.forEach(r=>{ const d=new Date(r.at); const dk=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} (${wd(d)})`;
+      if(dk!==last){ last=dk; tr+=`<tr class="day"><td colspan="7">${dk}</td></tr>`; }
+      tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.by||"")}</b></td><td>${esc(fd(r.day))} 배차</td><td>${esc(r.dest||"")}</td><td>${[r.item,r.trip].filter(Boolean).map(esc).join(" · ")}</td><td>${what(r)}</td><td>${r.kind==="why"?"":esc(r.why||"")}</td></tr>`; });
+    return `<div class="llbar"><select id="chBy" aria-label="고친 사람"><option value="">사람 전체</option>${names.map(n=>`<option ${st.by===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
+      <select id="chDest" aria-label="납품처"><option value="">납품처 전체</option>${dests.map(n=>`<option ${st.dest===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
+      <select id="chDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option><option value="" ${st.days===""?"selected":""}>전체</option></select>
+      <span class="note">${L.length}건</span><span class="spacer"></span><button class="btn sm" id="chRe">새로고침</button></div>
+      <div class="llwrap">${L.length?`<table class="lltab"><thead><tr><th>고친 시각</th><th>누가</th><th>어느 날 배차</th><th>납품처</th><th>품목 · 차수</th><th>내용</th><th>이유</th></tr></thead><tbody>${tr}</tbody></table>`:`<p class="note" style="padding:10px">기록이 없습니다. (12/9 이 기능을 넣은 뒤부터 기록됩니다)</p>`}</div>`; };
+  const draw=()=>{ h.innerHTML=shell(body()); wire();
+    h.querySelector("#chBy").onchange=e=>{ st.by=e.target.value; draw(); }; h.querySelector("#chDest").onchange=e=>{ st.dest=e.target.value; draw(); };
+    h.querySelector("#chDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#chRe").onclick=()=>openChgLog(); };
+  draw(); }
 function savePlan(){ if(S.plan) shareSet(planKey(S.plan.di), JSON.stringify({dests:S.plan.dests,off:S.plan.off||[]})); }
 /* 쉬는 차량 반영: 그 차가 맡은 차수 → 대신 차량(규칙) → 없으면 그날 덜 바쁜 다른 차. 다시 누르면 원래 차로 */
 function applyOff(P){ const off=new Set((P.off||[]).map(String)); const ok=v=>v&&!off.has(String(v));
@@ -3151,6 +3184,16 @@ function cmpData(P,ac){ const pd=P.dests.find(x=>x.key===ac.d.key)||ac.dest; con
   return {pd,A,pT,pN,mT,mN,cols,codes,pVal,mVal,unit,pnOf,edited:!!(useEdited&&P.edited),fromCalc:!useEdited}; }
 function cmpAcs(P){ const all=P.alcCalc||[]; return all.filter(ac=>ac.A&&ac.A.manual&&Object.values(ac.A.manual).some(m=>(m.t||[]).some(x=>x>0)||m.nx>0)
     &&!(ac.d.alcSrc&&all.some(o=>o!==ac&&o.A===ac.A))); }   // 에프유 RG3처럼 다른 납품처 파일을 빌려 쓰면 관리자 표가 따로 없음
+/* (12/9) 관리자 배차가 프로그램과 다른 칸마다 '관리자가 이렇게 한 이유' — 서버 상태 dispatch.mwhy.<납품처>.<날짜>에 쌓음 (Claude가 읽어 학습) */
+const MGR_WHY=["고객사 요청·보관 공간","라인 정지·생산계획 변경","실제 생산이 계획과 다름","운행 횟수 줄이려고(비용)","차량·기사 사정","여유를 더 둠","여유를 줄임","사내 재고 부족·입고 지연","차수만 옮김(합계 같음)","관리자 착오(프로그램이 맞음)","기타"];
+const mwKey=(c,col)=>`${c}|${col.nx?"nx":col.i}`;
+const mwLS=(dk,date)=>`dispatch.mwhy.${dk}.${date instanceof Date?dayKey(date):date}`;
+function mwhyGet(dk,date){ try{ return JSON.parse(LS.get(mwLS(dk,date))||"{}")||{}; }catch(e){ return {}; } }
+function mwhySel(ac,P,x,mw,D){ const k=mwKey(x.c,x.col); const v=mw[k]||{}; const id=`${ac.d.key}~${P.date instanceof Date?dayKey(P.date):""}~${k}~${x.a}~${x.b}~${D.pnOf[x.c]||""}`;
+  return `<span class="mwhy"> <select data-mwhy="${esc(id)}" aria-label="관리자가 이렇게 한 이유"><option value="">이유 고르기</option>${MGR_WHY.map(o=>`<option ${o===v.w?"selected":""}>${esc(o)}</option>`).join("")}</select>${v.w?` <input data-mwhym="${esc(id)}" value="${esc(v.m||"")}" placeholder="메모(선택)" aria-label="메모" style="width:150px">`:""}${v.by?` <span class="note">${esc(v.by)}</span>`:""}</span>`; }
+function mwhySet(id,patch){ const [dk,day,k,a,b,pn]=id.split("~"); const key=mwLS(dk,day); const mw=mwhyGet(dk,day);
+  const cur=Object.assign({},mw[k]||{},patch,{p:Number(a),q:Number(b),pn,by:AUTH.me&&AUTH.me.name||"",at:Date.now()}); if(!cur.w&&!cur.m) delete mw[k]; else mw[k]=cur;
+  shareSet(key,JSON.stringify(mw)); }
 function cmpHTML(P){ const acs=cmpAcs(P);
   if(!acs.length) return `<p class="note">이 날짜에 관리자 납품계획 파일이 올라온 납품처가 없습니다.</p>`;
   let allCell=0, allSame=0; const parts=acs.map(ac=>{ const D=cmpData(P,ac); const nm=esc(String(ac.d.short||ac.d.name||ac.d.key).replace(/\n/g," "));
@@ -3199,7 +3242,7 @@ function cmpHTML(P){ const acs=cmpAcs(P);
         ${D.cols.some(c=>c.nx)?`<span>명일 프로그램 <b>${fmtN(sum.p.n)}</b> / 관리자 <b>${fmtN(sum.m.n)}</b>${dN?` (<b style="color:var(--warn)">${dN>0?"+":""}${fmtN(dN)}</b>)`:" (같음)"}</span>`:""}
         <span>차수 프로그램 <b>${up}회</b> / 관리자 <b>${um}회</b>${up!==um?` <b style="color:var(--warn)">차수 다름</b>`:""}</span></div>
       <div class="cmpflex">${mk("p")}${mk("m")}</div>
-      ${diffs.length?`<details class="cmplist"><summary>다른 점 ${diffs.length}개 목록 (관리자 − 프로그램)</summary><ul>${diffs.map(x=>`<li>${esc(x.c)} ${esc(D.pnOf[x.c]||"")} · ${lbl(x.col)}: 프로그램 ${fmtN(x.a)} → 관리자 ${fmtN(x.b)} (<b style="color:${bdRow[x.c]?"#7E3FBF":mvRow[x.c]?"#1E8E3E":x.a>x.b?"#D92D20":"#1D6FD8"}">${bdRow[x.c]?`차수 배분 다름: 프로그램 ${Math.ceil(x.a/bdRow[x.c])}파렛트 / 관리자 ${Math.ceil(x.b/bdRow[x.c])}파렛트`:mvRow[x.c]?(()=>{ const c=x.c; const others=D.cols.filter(col=>x.a>x.b?D.mVal(c,col)>D.pVal(c,col):D.pVal(c,col)>D.mVal(c,col)).map(lbl).join("·"); return x.a>x.b?`납품회차 다름: 프로그램 ${lbl(x.col)} ↔ 관리자 ${others}`:`납품회차 다름: 관리자 ${lbl(x.col)} ↔ 프로그램 ${others}`; })():`${x.a>x.b?"프로그램 많음 ":"프로그램 적음 "}${x.b-x.a>0?"+":""}${fmtN(x.b-x.a)}`}</b>)</li>`).join("")}</ul></details>`:`<p class="note" style="margin:6px 0 0">관리자 배차와 모든 칸이 같습니다.</p>`}</section>`; });
+      ${diffs.length?(()=>{ const mw=mwhyGet(ac.d.key,P.date); const nAns=diffs.filter(x=>(mw[mwKey(x.c,x.col)]||{}).w).length; return `<details class="cmplist" open><summary>다른 점 ${diffs.length}개 목록 (관리자 − 프로그램) <span class="mwhy note">· 관리자가 이렇게 한 이유 ${nAns}/${diffs.length}개 고름</span></summary><ul>${diffs.map(x=>`<li>${esc(x.c)} ${esc(D.pnOf[x.c]||"")} · ${lbl(x.col)}: 프로그램 ${fmtN(x.a)} → 관리자 ${fmtN(x.b)} (<b style="color:${bdRow[x.c]?"#7E3FBF":mvRow[x.c]?"#1E8E3E":x.a>x.b?"#D92D20":"#1D6FD8"}">${bdRow[x.c]?`차수 배분 다름: 프로그램 ${Math.ceil(x.a/bdRow[x.c])}파렛트 / 관리자 ${Math.ceil(x.b/bdRow[x.c])}파렛트`:mvRow[x.c]?(()=>{ const c=x.c; const others=D.cols.filter(col=>x.a>x.b?D.mVal(c,col)>D.pVal(c,col):D.pVal(c,col)>D.mVal(c,col)).map(lbl).join("·"); return x.a>x.b?`납품회차 다름: 프로그램 ${lbl(x.col)} ↔ 관리자 ${others}`:`납품회차 다름: 관리자 ${lbl(x.col)} ↔ 프로그램 ${others}`; })():`${x.a>x.b?"프로그램 많음 ":"프로그램 적음 "}${x.b-x.a>0?"+":""}${fmtN(x.b-x.a)}`}</b>)${mwhySel(ac,P,x,mw,D)}</li>`).join("")}</ul><p class="mwhy note" style="margin:4px 0 0">관리자가 프로그램과 다르게 짠 이유를 골라 두면 서버에 쌓이고, 그 기록으로 프로그램 판단을 관리자에 맞게 고쳐 나갑니다.</p></details>`; })():`<p class="note" style="margin:6px 0 0">관리자 배차와 모든 칸이 같습니다.</p>`}</section>`; });
   const none=RULES.dests.filter(d=>!acs.some(ac=>ac.d.key===d.key)).map(d=>esc(String(d.short||d.key).replace(/\n/g," ")));
   return `<div class="cmpall${S.cmpMark===false?" cmpnomark":""}"><div class="cmpsum" style="font-size:13.5px;margin:0"><span class="cmplegend">왼쪽 <b>프로그램 배차표</b> · 오른쪽 <b>관리자 배차표</b> · <span class="cmpkey" style="background:#FDE0DE;box-shadow:inset 0 0 0 2px #D92D20">빨강</span> 그 표가 상대보다 많음 · <span class="cmpkey" style="background:#DCEAFE;box-shadow:inset 0 0 0 2px #1D6FD8">파랑</span> 그 표가 상대보다 적음 (같은 칸이 왼쪽 빨강이면 오른쪽은 파랑) · <span class="cmpkey" style="background:#EEE3FA;box-shadow:inset 0 0 0 2px #7E3FBF">보라</span> 하루 합계는 같고 차수마다 나눈 파렛트 수가 다름(6·6 ↔ 5·7) = 차수 배분 다름 · <span class="cmpkey" style="background:#D9F2E1;box-shadow:inset 0 0 0 2px #1E8E3E">초록</span> 품번 하루 합계는 같고 같은 수량이 다른 차수에 감(1·2 ↔ 2·1) = 납품회차 다름 ("관리자 3차" = 관리자는 3차에 보냄) · <span class="cmpkey" style="background:#FFE3C8;box-shadow:inset 0 0 0 2px #E8590C">주황</span> 시각·차량 다름 (왼쪽 "관리자 84개" = 관리자 값, 오른쪽 "프로그램 96개" = 프로그램 값)</span>
     <span>전체 같은 칸 <b>${allCell?Math.round(allSame/allCell*1000)/10:100}%</b> (${fmtN(allSame)}/${fmtN(allCell)})</span>${none.length?`<span>관리자 파일 없음: ${none.join(", ")}</span>`:""}</div>${parts.join("")}</div>`; }
@@ -3514,6 +3557,7 @@ function renderPlan(m){
       ${P.manualAvail&&!S.cmpView?`<button class="btn ${P.manualOn?"mtg-prog":"mtg-man"}" data-pact="manualToggle" title="이 날짜에 관리자가 짠 납품계획이 들어 있습니다">${twin(["프로그램 배차로 보기","관리자 배차로 보기"],P.manualOn?0:1)}</button>`:""}
       ${`<button class="btn mtg-form${S.formView?" on":""}" data-pact="formView" title="${S.cmpView?"프로그램·관리자 납품계획을 엑셀 양식 그대로 나란히 보고 다른 칸을 빨간 테두리로 표시":"관리자가 짜거나 ALC로 프로그램이 짠 납품계획 엑셀 양식 그대로 보기"}">${twin(["납품계획 양식으로 보기","배차표로 보기"],S.formView?1:0)}</button>`}
       <span class="spacer"></span>
+      <button class="btn" data-pact="chglog" title="배차표를 손으로 고친 기록: 누가·언제·어느 칸을 무엇에서 무엇으로">변경 이력 조회</button>
       ${P.edited?`<button class="btn" data-pact="regen" title="표에서 직접 고친 수량·차량을 지우고 지금 규칙으로 새로 계산">고친 내용 지우고 자동 계산</button>`:""}
       ${(()=>{ try{ const byD=alcUploadsFor(P.date); const n=Object.values(byD).filter(L=>L.length>=2).length; return n?`<button class="btn" data-pact="chgView" title="같은 날짜 납품계획 파일을 두 번 이상 올린 납품처: 바로 전에 올린 파일과 달라진 점">변경사항 <span class="pill warn" style="margin-left:2px">${n}곳</span></button>`:""; }catch(e){ return ""; } })()}
       ${!S.cmpView&&S.book&&S.book.byName["출고 상세"]?(()=>{ const st=outStatus(P); const n=st?st.auto.length:0; return `${n?`<span class="pill good" title="재고 엑셀 출고 상세 탭에 기입됨">✓ 출고 확정 ${n}줄</span>`:""}<button class="btn${n?"":" primary"}" data-pact="outIns" title="실제로 보낸 대로 고친 배차표를 재고 엑셀 출고 상세 탭에 자동 기입 (기입 내용을 먼저 보여 줌)">${n?"출고 다시 확정":"출고 확정"}</button>${n?`<button class="btn" data-pact="outCancel" title="이 날짜에 출고 확정으로 기입한 줄만 지움 (손입력 줄은 그대로)">출고 확정 취소</button><button class="btn" data-pact="outXlsx" title="출고 상세가 들어간 사내 재고 엑셀(서식·수식 그대로) 받기">재고 엑셀 받기</button>`:""}`; })():""}
@@ -3553,7 +3597,7 @@ function warnBlock(W,id){
   const more=x=>x.more?`<details class="wmore"><summary>${esc(x.more.label)}</summary><div>${esc(x.more.text)}</div></details>`:"";
   const bOpen=LS.get("dispatch.refs."+id+"bad")!=="0";   // 확인 필요는 처음엔 펼침, 접으면 기억
   return `<div class="warns">${bad.length?`<details class="refs badgrp" data-refs="${esc(id)}bad" ${bOpen?"open":""}><summary>⚠ 확인 필요 ${bad.length}건 <span class="note">${bOpen?"접기":"펼치기"}</span></summary><div class="warns">${bad.map(x=>`<div class="wn bad">확인 필요 · ${esc(x.t)}${more(x)}</div>`).join("")}</div></details>`:""}
-    ${eds.length?`<details class="refs edits" open><summary>✎ 직접 수정 ${eds.length}건 <span class="note">자동 계산과 다른 칸 · 표에 파란 모서리로 표시</span></summary><div class="warns">${eds.map(x=>`<div class="wn edit">${esc(x.t)}${x.why?`<label class="whysel">이유 <select data-why="${x.why.dI}.${x.why.rI}.${x.why.ti}" aria-label="고친 이유"><option value="">고른 이유 없음</option>${EDIT_WHY.map(o=>`<option ${o===x.why.v?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`:""}</div>`).join("")}<p class="note" style="margin:4px 0 0">고친 이유를 골라 두면 그대로 쌓여서, 다음 학습 때 관리자 판단을 규칙으로 옮기는 데 씁니다.</p></div></details>`:""}
+    ${eds.length?`<details class="refs edits" open><summary>✎ 직접 수정 ${eds.length}건 <span class="note">자동 계산과 다른 칸 · 표에 파란 모서리로 표시</span></summary><div class="warns">${eds.map(x=>`<div class="wn edit">${esc(x.t)}${x.why?`<label class="whysel">이유 <select data-why="${x.why.dI}.${x.why.rI}.${x.why.ti}" aria-label="고친 이유"><option value="">이유 고르기</option>${EDIT_WHY.map(o=>`<option ${o===x.why.v?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`:""}</div>`).join("")}<p class="note" style="margin:4px 0 0">손으로 고친 칸마다 이유를 골라 두면 서버에 쌓여 학습에 씁니다 · <button type="button" class="btn sm" data-pact="chglog">변경 이력 조회</button></p></div></details>`:""}
     ${ref.length?`<details class="refs" data-refs="${esc(id)}" ${open?"open":""}><summary>참고 ${ref.length}건 <span class="note">${open?"접기":"펼치기"}</span></summary><div class="warns">${ref.map(x=>`<div class="wn ${x.lv==="warn"?"warn":""}">${esc(x.t)}${more(x)}</div>`).join("")}</div></details>`:""}</div>`;
 }
 document.addEventListener("toggle",e=>{ const d=e.target; if(d.matches&&d.matches("details[data-refs]")){ LS.set("dispatch.refs."+d.dataset.refs,d.open?"1":"0"); const n=d.querySelector("summary .note"); if(n) n.textContent=d.open?"접기":"펼치기"; } },true);
@@ -4037,7 +4081,7 @@ function rulesChanged(){ saveRules(); S.plan=null; }
 document.addEventListener("click",e=>{ const el=e.target.closest&&e.target.closest("[data-pdn],[data-pup]"); if(!el||el.disabled||!S.plan) return;
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 고칠 수 없습니다"); return; }
   const up=el.dataset.pup!=null; const [d,r,t]=(up?el.dataset.pup:el.dataset.pdn).split(".").map(Number); const row=S.plan.dests[d]&&S.plan.dests[d].rows[r]; if(!row) return;
-  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; row.qty[t]=up?q+u:Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); render();
+  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; row.qty[t]=up?q+u:Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"qty",q,row.qty[t]); render();
   toast(`${row.pn} ${S.plan.dests[d].trips[t].label}: 1파렛트(${u}개) ${up?"올림":"내림"} · ${q} → ${row.qty[t]}개`); });
 document.addEventListener("change",e=>{
   const el=e.target;
@@ -4045,10 +4089,12 @@ document.addEventListener("change",e=>{
     // 규칙의 목표·사용량이 바뀌면 수량을 다시 계산
     if(/\.(target|usage|method|cover1|nextSlots|nextCover|alcMode|fillFirst|levelAll|evenSpread|clearRest|prefill|smallTrip|fillAfter|nextRoundDown|keepBuffer|spare|cover|alc|pn|maxPal|cap|showEmpty|fillTrucks|alcSrc|alcTag|jitT|smallTh|smallKeep|balance|balanceOn|firstPlusOne|oneBefore|stop|maxKeep|scarceDown|mergeLast|spareHabit|spareHabitMin|askPal|firstTol|firstLightN|spareAuto|evenLate)$/.test(el.dataset.r)){ clearPlans(); }
     rulesChanged(); if(S.view==="plan") render(); else if(/\.(t\.\d+\.veh|order|name|method|alcMode)$|^v\./.test(el.dataset.r)) render(); return; }
-  if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); S.plan.edited=true; savePlan(); logEdit(d,r,t); render(); return; }
-  if(el.dataset.why && S.plan){ const [d,r,t]=el.dataset.why.split(".").map(Number); const row=S.plan.dests[d].rows[r]; row.why=row.why||{}; row.why[t]=el.value; savePlan(); logEdit(d,r,t); render(); return; }
+  if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); const q0=Number(S.plan.dests[d].rows[r].qty[t])||0; S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); S.plan.edited=true; savePlan(); logEdit(d,r,t); if(q0!==S.plan.dests[d].rows[r].qty[t]) chgCell(d,r,t,"qty",q0,S.plan.dests[d].rows[r].qty[t]); render(); return; }
+  if(el.dataset.mwhy!=null){ mwhySet(el.dataset.mwhy,{w:el.value}); render(); return; }
+  if(el.dataset.mwhym!=null){ mwhySet(el.dataset.mwhym,{m:el.value.trim()}); return; }
+  if(el.dataset.why && S.plan){ const [d,r,t]=el.dataset.why.split(".").map(Number); const row=S.plan.dests[d].rows[r]; row.why=row.why||{}; const w0=row.why[t]||""; row.why[t]=el.value; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"why",w0,el.value,{q:Number(row.qty[t])||0}); render(); return; }
   if(el.dataset.addrow!=null&&el.value){ S.showRow=S.showRow||{}; S.showRow[el.value]=true; render(); return; }
-  if(el.dataset.pt && S.plan){ const [d,t,k]=el.dataset.pt.split("."); S.plan.dests[+d].trips[+t][k]=el.value; S.plan.edited=true; savePlan(); render(); return; }
+  if(el.dataset.pt && S.plan){ const [d,t,k]=el.dataset.pt.split("."); const D=S.plan.dests[+d]; const v0=D.trips[+t][k]; D.trips[+t][k]=el.value; S.plan.edited=true; savePlan(); if(String(v0||"")!==String(el.value||"")) chgLog({dest:String(D.short||D.key||D.name).replace(/\n/g," "),item:"",trip:D.trips[+t].label,kind:k==="veh"?"veh":k==="time"?"time":k,from:v0||"",to:el.value}); render(); return; }
   if(el.id==="pdate"){ S.cmpView=false; if(el.value==="today"){ S.planToday=true; S.planDi=null; } else { S.planToday=false; S.planDi=Number(el.value); } S.plan=null; render(); }
 });
 document.addEventListener("click",async e=>{
@@ -4071,7 +4117,8 @@ document.addEventListener("click",async e=>{
     if(a==="formView"){ S.formView=!S.formView; try{ LS.set("dispatch.formView",S.formView?"1":""); }catch(e){} render(); return; }
     if(a==="chgView"){ chgDialog(S.plan); return; }
     if(a==="manualToggle"){ const on=!(S.plan&&S.plan.manualOn); try{ localStorage.setItem("dispatch.useManual",on?"1":"0"); }catch(_){} clearPlans(true); S.plan=null; render(); toast(on?"관리자 납품계획 그대로 보여 줍니다":"프로그램이 계산한 배차를 보여 줍니다"); return; }
-    if(a==="regen"){ shareDel(planKey(S.planDi)); S.plan=null; render(); toast("재고 기준 자동 계산으로 되돌렸습니다."); }
+    if(a==="chglog"){ openChgLog(); return; }
+    if(a==="regen"){ if(S.plan&&S.plan.edited) chgLog({dest:"전체",item:"",trip:"",kind:"regen"}); shareDel(planKey(S.planDi)); S.plan=null; render(); toast("재고 기준 자동 계산으로 되돌렸습니다."); }
     else if(a==="saveTpl"){ S.plan.dests.forEach((d,i)=>{ if(RULES.dests[i]) d.trips.forEach((tp,j)=>{ if(RULES.dests[i].trips[j]){ RULES.dests[i].trips[j].time=tp.time; RULES.dests[i].trips[j].veh=tp.veh; } }); }); saveRules(); toast("시각·차량을 배차 규칙에 저장했습니다."); }
     else if(a==="image") makeImage();
     else if(a==="xlsxAll") exportAllPlanXlsx();
@@ -4445,7 +4492,7 @@ async function srvLogin(g,nm,pw,m){ const first=!AUTH.hasUsers; const go=g.query
 function srvExpired(){ if(!AUTH.me) return; AUTH.me=null; SRV.token=null; try{ localStorage.removeItem("dispatch.login"); }catch(e){} renderWho(); showGate("로그인 정보가 바뀌었습니다. 다시 로그인해 주세요"); }
 
 /* 권한별 잠금: 화면 컨트롤을 끄고, 혹시 눌려도 이벤트를 막음 */
-const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
+const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-mwhy],[data-mwhym],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
 const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
 function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
 function lockMsg(){ return AUTH.me&&(AUTH.me.role==="edit"||S.view==="rules")?"배차 규칙은 조회만 가능합니다":"조회 권한은 수정할 수 없습니다"; }
@@ -4484,7 +4531,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09j";
+const APP_VER="2026-12-09l";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
