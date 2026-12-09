@@ -2893,12 +2893,14 @@ async function openChgLog(){ const h=document.getElementById("dlgHost");
   const names=[...new Set(rows.map(r=>r.by).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")), dests=[...new Set(rows.map(r=>r.dest).filter(Boolean))];
   const st={by:"",dest:"",days:"30"}; const p2=n=>String(n).padStart(2,"0"); const wd=d=>"일월화수목금토"[d.getDay()];
   const fd=k=>{ const x=String(k||""); return x.length===8?`${+x.slice(4,6)}/${+x.slice(6)}`:x; };
-  const what=r=>r.kind==="qty"?`수량 ${fmtN(r.from)} → <b>${fmtN(r.to)}</b>${r.auto!=null?` <span class="note">(자동 ${fmtN(r.auto)})</span>`:""}`:r.kind==="why"?`이유 ${r.from?esc(r.from):"없음"} → <b>${r.to?esc(r.to):"없음"}</b>`:r.kind==="veh"?`차량 ${esc(r.from||"")} → <b>${esc(r.to||"")}</b>`:r.kind==="time"?`시각 ${esc(r.from||"")} → <b>${esc(r.to||"")}</b>`:r.kind==="regen"?`<b>고친 내용 지우고 자동 계산</b>`:esc(r.kind||"");
+  const what=r=>r.kind==="qty"?`수량 ${fmtN(r.from)} → <b>${fmtN(r.to)}</b>${r.auto!=null?` <span class="note">(자동 ${fmtN(r.auto)})</span>`:""}`:r.kind==="why"?`이유 ${r.from?esc(r.from):"없음"} → <b>${r.to?esc(r.to):"없음"}</b>`:r.kind==="veh"?`차량 ${esc(r.from||"")} → <b>${esc(r.to||"")}</b>`:r.kind==="time"?`시각 ${esc(r.from||"")} → <b>${esc(r.to||"")}</b>`:r.kind==="regen"?`<b>자동 배차로 변경</b>${r.n!=null?` (손으로 고친 ${r.n}칸 지움)`:""}${r.snap&&can("upload")?` <button type="button" class="btn sm" data-chrest="${esc(String(r.at))}">손으로 고친 배차로 되돌리기</button>`:""}`
+    :r.kind==="save"?`<b>손으로 고친 배차 저장</b>${r.n!=null?` (${r.n}칸)`:""}`:r.kind==="restore"?`<b>손으로 고친 배차로 되돌림</b>${r.n!=null?` (${r.n}칸)`:""}`:r.kind==="discard"?`<b>저장 안 한 수정 취소</b>`:esc(r.kind||"");
+  const listOf=r=>r.list&&r.list.length?`<details class="wmore"><summary>바뀐 칸 ${r.list.length}개</summary><div>${r.list.map(esc).join("<br>")}</div></details>`:"";
   const body=()=>{ const since=st.days?Date.now()-Number(st.days)*864e5:0;
     const L=rows.filter(r=>(!st.by||r.by===st.by)&&(!st.dest||r.dest===st.dest)&&(!since||r.at>=since)); let last="", tr="";
     L.forEach(r=>{ const d=new Date(r.at); const dk=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} (${wd(d)})`;
       if(dk!==last){ last=dk; tr+=`<tr class="day"><td colspan="7">${dk}</td></tr>`; }
-      tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.by||"")}</b></td><td>${esc(fd(r.day))} 배차</td><td>${esc(r.dest||"")}</td><td>${[r.item,r.trip].filter(Boolean).map(esc).join(" · ")}</td><td>${what(r)}</td><td>${r.kind==="why"?"":esc(r.why||"")}</td></tr>`; });
+      tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.by||"")}</b></td><td>${esc(fd(r.day))} 배차</td><td>${esc(r.dest||"")}</td><td>${[r.item,r.trip].filter(Boolean).map(esc).join(" · ")}</td><td>${what(r)}${listOf(r)}</td><td>${r.kind==="why"?"":esc(r.why||"")}</td></tr>`; });
     return `<div class="llbar"><select id="chBy" aria-label="고친 사람"><option value="">사람 전체</option>${names.map(n=>`<option ${st.by===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
       <select id="chDest" aria-label="납품처"><option value="">납품처 전체</option>${dests.map(n=>`<option ${st.dest===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
       <select id="chDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option><option value="" ${st.days===""?"selected":""}>전체</option></select>
@@ -2906,9 +2908,33 @@ async function openChgLog(){ const h=document.getElementById("dlgHost");
       <div class="llwrap">${L.length?`<table class="lltab"><thead><tr><th>고친 시각</th><th>누가</th><th>어느 날 배차</th><th>납품처</th><th>품목 · 차수</th><th>내용</th><th>이유</th></tr></thead><tbody>${tr}</tbody></table>`:`<p class="note" style="padding:10px">기록이 없습니다. (12/9 이 기능을 넣은 뒤부터 기록됩니다)</p>`}</div>`; };
   const draw=()=>{ h.innerHTML=shell(body()); wire();
     h.querySelector("#chBy").onchange=e=>{ st.by=e.target.value; draw(); }; h.querySelector("#chDest").onchange=e=>{ st.dest=e.target.value; draw(); };
-    h.querySelector("#chDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#chRe").onclick=()=>openChgLog(); };
+    h.querySelector("#chDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#chRe").onclick=()=>openChgLog();
+    h.querySelectorAll("[data-chrest]").forEach(b=>b.onclick=async()=>{ const r=rows.find(x=>String(x.at)===b.dataset.chrest&&x.kind==="regen"); if(r) await planRestore(r); }); };
   draw(); }
-function savePlan(){ if(S.plan) shareSet(planKey(S.plan.di), JSON.stringify({dests:S.plan.dests,off:S.plan.off||[]})); }
+/* (12/9) 손으로 고친 배차는 먼저 이 PC 임시본(dispatch.draft.*)에만 두고, [저장]을 눌러야 그날 배차로 서버에 반영 */
+const DRAFT=k=>"dispatch.draft."+k;
+function savePlan(){ if(!S.plan) return; LS.set(DRAFT(planKey(S.plan.di)), JSON.stringify({dests:S.plan.dests,off:S.plan.off||[]})); S.plan.dirty=true; }
+function confirmDlg(title,html,ok,cancel){ return new Promise(res=>{ const h=document.getElementById("dlgHost");
+  h.innerHTML=`<div class="overlay"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}" style="max-width:640px"><h3 style="margin:0 0 8px">${esc(title)}</h3><div style="max-height:52vh;overflow:auto">${html}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="cfNo">${esc(cancel||"취소")}</button><button class="btn primary" id="cfOk">${esc(ok||"확인")}</button></div></div></div>`;
+  const done=v=>{ h.innerHTML=""; res(v); }; h.querySelector("#cfNo").onclick=()=>done(false); h.querySelector("#cfOk").onclick=()=>done(true); h.querySelector("#cfOk").focus(); }); }
+const editList=P=>planWarnings(P).filter(w=>w.lv==="edit");
+const editListHTML=L=>L.length?`<ul style="margin:4px 0;padding-left:18px;font-size:13px">${L.map(w=>`<li>${esc(w.t)}${w.why&&w.why.v?` <span class="note">· 이유: ${esc(w.why.v)}</span>`:""}</li>`).join("")}</ul>`:`<p class="note">자동 계산과 다른 칸이 없습니다.</p>`;
+async function planSave(){ const P=S.plan; if(!P) return; const k=planKey(P.di); const v=LS.get(DRAFT(k)); if(!v) return;
+  const L=editList(P); shareSet(k,v); try{ localStorage.removeItem(DRAFT(k)); }catch(e){}
+  chgLog({dest:"전체",item:"",trip:"",kind:"save",n:L.length,list:L.map(w=>w.t),snap:v}); S.plan=null; render(); toast(`손으로 고친 배차를 저장했습니다 (${L.length}칸) · 모두에게 반영됩니다`,4000); }
+async function planDiscard(){ const P=S.plan; if(!P) return; const k=planKey(P.di);
+  if(!await confirmDlg("저장 안 한 수정 취소",`<p>저장하지 않은 수정을 버리고 마지막으로 저장한 배차로 돌아갑니다.</p>`,"수정 취소","그대로 두기")) return;
+  try{ localStorage.removeItem(DRAFT(k)); }catch(e){} chgLog({dest:"전체",item:"",trip:"",kind:"discard"}); S.plan=null; render(); }
+async function planRegen(){ const P=S.plan; if(!P) return; const k=planKey(P.di); const L=editList(P);
+  if(!await confirmDlg("정말 자동 배차로 변경하시겠습니까?",`<p style="margin:0 0 6px">아래 <b>손으로 고친 배차 ${L.length}칸</b>이 지워지고 자동 계산 값으로 바뀝니다. 나중에 [변경 이력 조회]에서 되돌릴 수 있습니다.</p>${editListHTML(L)}`,"자동 배차로 변경","취소")) return;
+  const snap=LS.get(DRAFT(k))||LS.get(k); chgLog({dest:"전체",item:"",trip:"",kind:"regen",n:L.length,list:L.map(w=>w.t),snap});
+  try{ localStorage.removeItem(DRAFT(k)); }catch(e){} shareDel(k); S.plan=null; render(); toast("자동 계산으로 바꿨습니다 · 변경 이력에서 되돌릴 수 있습니다",4000); }
+async function planRestore(r){ const M=getModels(); const di=M&&M.cust?M.cust.dates.findIndex(d=>d instanceof Date&&dayKey(d)===Number(r.day)):-1;
+  if(di<0){ toast("지금 연 재고 파일에 그 날짜가 없어 되돌릴 수 없습니다",4000); return false; }
+  if(!await confirmDlg("손으로 고친 배차로 되돌리기",`<p style="margin:0 0 6px">${esc(String(r.day).slice(4,6)*1+"/"+String(r.day).slice(6)*1)} 배차를 ${esc(r.by||"")}님이 ${esc(new Date(r.at).toLocaleString("ko-KR"))}에 자동 계산으로 바꾸기 전의 손으로 고친 배차로 되돌립니다.</p>${r.list?editListHTML(r.list.map(t=>({t}))):""}`,"되돌리기","취소")) return false;
+  const k=planKey(di); shareSet(k,r.snap); try{ localStorage.removeItem(DRAFT(k)); }catch(e){}
+  chgLog({day:r.day,dest:"전체",item:"",trip:"",kind:"restore",n:r.n,list:r.list,snap:r.snap,from:r.at}); S.plan=null; S.planDi=di; S.planToday=false; render(); toast("손으로 고친 배차로 되돌렸습니다",4000); return true; }
 /* 쉬는 차량 반영: 그 차가 맡은 차수 → 대신 차량(규칙) → 없으면 그날 덜 바쁜 다른 차. 다시 누르면 원래 차로 */
 function applyOff(P){ const off=new Set((P.off||[]).map(String)); const ok=v=>v&&!off.has(String(v));
   const load={}; P.dests.forEach(d=>d.trips.forEach(t=>{ load[t.veh]=(load[t.veh]||0)+1; }));
@@ -2922,7 +2948,8 @@ function loadPlan(Di){
   const fresh=generatePlan(Di);
   // 자동 계산값을 같이 들고 있어야 손으로 고친 칸을 표시할 수 있음
   fresh.dests.forEach(d=>{ d.rows.forEach(r=>r.auto=r.qty.slice()); d.trips.forEach(t=>{ t.autoVeh=t.veh; t.autoTime=t.time; }); });
-  try{ const s=LS.get(planKey(Di)); if(s){ const o=JSON.parse(s); if(o&&o.dests&&o.dests.length===fresh.dests.length&&o.dests.every((d,i)=>d.rows.length===fresh.dests[i].rows.length&&d.trips.length===fresh.dests[i].trips.length)){ o.dests.forEach((d,i)=>{ if(!!d.manualOn!==!!fresh.dests[i].manualOn) o.dests[i]=d=JSON.parse(JSON.stringify(fresh.dests[i])); });   // 보기(프로그램/관리자)가 바뀌었으면 저장된 표 대신 지금 보기로
+  const dft=LS.get(DRAFT(planKey(Di)));
+  try{ const s=dft||LS.get(planKey(Di)); if(s){ const o=JSON.parse(s); if(dft) fresh.dirty=true; if(o&&o.dests&&o.dests.length===fresh.dests.length&&o.dests.every((d,i)=>d.rows.length===fresh.dests[i].rows.length&&d.trips.length===fresh.dests[i].trips.length)){ o.dests.forEach((d,i)=>{ if(!!d.manualOn!==!!fresh.dests[i].manualOn) o.dests[i]=d=JSON.parse(JSON.stringify(fresh.dests[i])); });   // 보기(프로그램/관리자)가 바뀌었으면 저장된 표 대신 지금 보기로
       const anyEdit=o.dests.some((d,i)=>d!==fresh.dests[i]&&JSON.stringify(d.rows.map(r=>r.qty))!==JSON.stringify(fresh.dests[i].rows.map(r=>r.qty)))||(o.off||[]).length;
       o.dests.forEach((d,i)=>{ const f=fresh.dests[i]; d.short=f.short; d.name=f.name; d.order=f.order; d.method=f.method; d.key=f.key; d.rows.forEach((r,k)=>{ r.active=f.rows[k].active; r.auto=f.rows[k].auto; }); d.trips.forEach((t,j)=>{ const ft=f.trips[j]; if(ft){ const tf=typeof TIME_FIX!=="undefined"&&TIME_FIX[f.key+"|"+ft.label]; if(tf&&t.time===tf[0]&&ft.autoTime===tf[1]) t.time=tf[1]; t.note=ft.note; t.star=ft.star; t.label=ft.label; t.next=ft.next; t.autoVeh=ft.autoVeh; t.autoTime=ft.autoTime; } }); }); fresh.dests=o.dests; fresh.off=o.off||[]; fresh.edited=true; if(!anyEdit&&o.dests.every((d,i)=>JSON.stringify(d.trips.map(t=>[t.veh,t.time]))===JSON.stringify(fresh.dests[i].trips.map(t=>[t.autoVeh,t.autoTime])))) fresh.edited=false; } } }catch(e){}
   return fresh;
@@ -3558,6 +3585,7 @@ function renderPlan(m){
       ${`<button class="btn mtg-form${S.formView?" on":""}" data-pact="formView" title="${S.cmpView?"프로그램·관리자 납품계획을 엑셀 양식 그대로 나란히 보고 다른 칸을 빨간 테두리로 표시":"관리자가 짜거나 ALC로 프로그램이 짠 납품계획 엑셀 양식 그대로 보기"}">${twin(["납품계획 양식으로 보기","배차표로 보기"],S.formView?1:0)}</button>`}
       <span class="spacer"></span>
       <button class="btn" data-pact="chglog" title="배차표를 손으로 고친 기록: 누가·언제·어느 칸을 무엇에서 무엇으로">변경 이력 조회</button>
+      ${P.dirty?`<span class="pill warn" title="손으로 고친 내용이 이 PC에만 있음 · 저장을 눌러야 그날 배차로 반영">저장 안 함</span><button class="btn primary" data-pact="planSave" title="손으로 고친 배차를 그날 배차로 저장 (모두에게 반영)">저장</button><button class="btn" data-pact="planDiscard" title="저장하지 않은 수정 버리기">수정 취소</button>`:""}
       ${P.edited?`<button class="btn" data-pact="regen" title="표에서 직접 고친 수량·차량을 지우고 지금 규칙으로 새로 계산">고친 내용 지우고 자동 계산</button>`:""}
       ${(()=>{ try{ const byD=alcUploadsFor(P.date); const n=Object.values(byD).filter(L=>L.length>=2).length; return n?`<button class="btn" data-pact="chgView" title="같은 날짜 납품계획 파일을 두 번 이상 올린 납품처: 바로 전에 올린 파일과 달라진 점">변경사항 <span class="pill warn" style="margin-left:2px">${n}곳</span></button>`:""; }catch(e){ return ""; } })()}
       ${!S.cmpView&&S.book&&S.book.byName["출고 상세"]?(()=>{ const st=outStatus(P); const n=st?st.auto.length:0; return `${n?`<span class="pill good" title="재고 엑셀 출고 상세 탭에 기입됨">✓ 출고 확정 ${n}줄</span>`:""}<button class="btn${n?"":" primary"}" data-pact="outIns" title="실제로 보낸 대로 고친 배차표를 재고 엑셀 출고 상세 탭에 자동 기입 (기입 내용을 먼저 보여 줌)">${n?"출고 다시 확정":"출고 확정"}</button>${n?`<button class="btn" data-pact="outCancel" title="이 날짜에 출고 확정으로 기입한 줄만 지움 (손입력 줄은 그대로)">출고 확정 취소</button><button class="btn" data-pact="outXlsx" title="출고 상세가 들어간 사내 재고 엑셀(서식·수식 그대로) 받기">재고 엑셀 받기</button>`:""}`; })():""}
@@ -4118,7 +4146,9 @@ document.addEventListener("click",async e=>{
     if(a==="chgView"){ chgDialog(S.plan); return; }
     if(a==="manualToggle"){ const on=!(S.plan&&S.plan.manualOn); try{ localStorage.setItem("dispatch.useManual",on?"1":"0"); }catch(_){} clearPlans(true); S.plan=null; render(); toast(on?"관리자 납품계획 그대로 보여 줍니다":"프로그램이 계산한 배차를 보여 줍니다"); return; }
     if(a==="chglog"){ openChgLog(); return; }
-    if(a==="regen"){ if(S.plan&&S.plan.edited) chgLog({dest:"전체",item:"",trip:"",kind:"regen"}); shareDel(planKey(S.planDi)); S.plan=null; render(); toast("재고 기준 자동 계산으로 되돌렸습니다."); }
+    if(a==="planSave"){ planSave(); return; }
+    if(a==="planDiscard"){ planDiscard(); return; }
+    if(a==="regen"){ planRegen(); return; }
     else if(a==="saveTpl"){ S.plan.dests.forEach((d,i)=>{ if(RULES.dests[i]) d.trips.forEach((tp,j)=>{ if(RULES.dests[i].trips[j]){ RULES.dests[i].trips[j].time=tp.time; RULES.dests[i].trips[j].veh=tp.veh; } }); }); saveRules(); toast("시각·차량을 배차 규칙에 저장했습니다."); }
     else if(a==="image") makeImage();
     else if(a==="xlsxAll") exportAllPlanXlsx();
@@ -4492,7 +4522,7 @@ async function srvLogin(g,nm,pw,m){ const first=!AUTH.hasUsers; const go=g.query
 function srvExpired(){ if(!AUTH.me) return; AUTH.me=null; SRV.token=null; try{ localStorage.removeItem("dispatch.login"); }catch(e){} renderWho(); showGate("로그인 정보가 바뀌었습니다. 다시 로그인해 주세요"); }
 
 /* 권한별 잠금: 화면 컨트롤을 끄고, 혹시 눌려도 이벤트를 막음 */
-const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-mwhy],[data-mwhym],[data-pt],select.addrow,[data-pact="regen"],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
+const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-mwhy],[data-mwhym],[data-pt],select.addrow,[data-pact="regen"],[data-pact="planSave"],[data-pact="planDiscard"],[data-chrest],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
 const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
 function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
 function lockMsg(){ return AUTH.me&&(AUTH.me.role==="edit"||S.view==="rules")?"배차 규칙은 조회만 가능합니다":"조회 권한은 수정할 수 없습니다"; }
@@ -4531,7 +4561,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09l";
+const APP_VER="2026-12-09m";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
