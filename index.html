@@ -547,7 +547,7 @@ async function api(action,body){ if(action==="auth"||action==="initAdmin"||actio
 /* (12/9) 사용 이력: 어느 탭에 들어가고 어떤 버튼을 눌렀는지 → 서버 actlog 시트 (보기는 마스터만). 몇 초씩 모아서 한 번에 보냄 */
 var ACT={q:[],t:null,busy:false};
 function actLog(kind,what){ try{ if(typeof AUTH==="undefined"||!AUTH.me) return; const rec={at:Date.now(),kind:String(kind||""),what:String(what||"").slice(0,300)};
-    if(!USE_API){ const a=JSON.parse(localStorage.getItem("dispatch.actlog")||"[]"); a.push(Object.assign({name:AUTH.me.name,role:AUTH.me.role,device:devName()},rec)); localStorage.setItem("dispatch.actlog",JSON.stringify(a.slice(-3000))); return; }
+    if(!USE_API){ const a=JSON.parse(localStorage.getItem("dispatch.actlog")||"[]"); a.push(Object.assign({name:AUTH.me.name,role:AUTH.me.role,device:devName()},rec)); const cut=Date.now()-30*864e5; localStorage.setItem("dispatch.actlog",JSON.stringify(a.filter(x=>x.at>=cut).slice(-3000))); return; }
     ACT.q.push(rec); clearTimeout(ACT.t); ACT.t=setTimeout(actFlush,3000); }catch(e){ console.warn("actlog",e); } }
 function actPending(){ try{ return JSON.parse(localStorage.getItem("dispatch.actq")||"[]"); }catch(e){ return []; } }
 async function actFlush(){ if(ACT.busy||!USE_API||!SRV.token) return; const items=actPending().concat(ACT.q.splice(0)); if(!items.length) return; ACT.busy=true;
@@ -4629,8 +4629,8 @@ async function openLoginLog(){ if(!can("members")) return; const h=document.getE
   draw(); }
 /* (12/9) 이력 조회 (마스터만): 계정별로 어느 탭에 들어가고 어떤 버튼을 눌렀는지 */
 const ACT_KINDS=[["탭 이동",["탭 이동"]],["납품카드 발행",["납품카드 발행"]],["출고 확정",["출고 확정","출고 확정 취소"]],["변경 이력 조회",["변경 이력 조회"]],["관리자 배차와 비교",["관리자 배차와 비교","비교 닫기"]],["변동 이력 조회",["변동 이력 조회"]],["배차 보기 바꿈",["프로그램 배차로 보기","관리자 배차로 보기"]],["납품계획 양식으로 보기",["납품계획 양식으로 보기","배차표로 보기"]],["엑셀 업로드",["엑셀 업로드"]],["엑셀·파일 받기",["엑셀 받기","파일 받기"]]];
-async function readActLog(){ if(USE_API){ await actFlush(); const j=await api("actLogRead",{limit:3000}); if(!j.ok) return {err:j.error||"server"}; return {rows:j.rows||[],total:j.total||0}; }
-  try{ return {rows:JSON.parse(localStorage.getItem("dispatch.actlog")||"[]").sort((a,b)=>b.at-a.at),local:true}; }catch(e){ return {rows:[],local:true}; } }
+async function readActLog(){ if(USE_API){ await actFlush(); const j=await api("actLogRead",{limit:3000}); if(!j.ok) return {err:j.error||"server"}; const cut=Date.now()-30*864e5; return {rows:(j.rows||[]).filter(x=>x.at>=cut),total:j.total||0}; }
+  try{ const cut=Date.now()-30*864e5; return {rows:JSON.parse(localStorage.getItem("dispatch.actlog")||"[]").filter(x=>x.at>=cut).sort((a,b)=>b.at-a.at),local:true}; }catch(e){ return {rows:[],local:true}; } }
 async function openActLog(){ if(!can("members")) return; const h=document.getElementById("dlgHost"); AUTH.redrawMembers=null;
   const shell=body=>`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="설정">${setHead("acts")}${body}</div></div>`;
   h.innerHTML=shell(`<p class="note">이력을 불러오는 중…</p>`); setHeadWire(h);
@@ -4647,10 +4647,10 @@ async function openActLog(){ if(!can("members")) return; const h=document.getEle
       tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.name||"")}</b></td><td>${esc(ROLE_KO[r.role]||r.role||"")}</td><td><b>${esc(r.kind||"")}</b></td><td style="white-space:normal;min-width:220px">${esc(r.what||"")}</td><td class="dev">${esc(r.device||"")}</td></tr>`; });
     return `<div class="llbar"><select id="alName" aria-label="이름"><option value="">이름 전체</option>${names.map(n=>`<option ${st.name===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
       <select id="alKind" aria-label="구분"><option value="">구분 전체</option>${ACT_KINDS.map(([k])=>`<option ${st.kind===k?"selected":""}>${esc(k)}</option>`).join("")}</select>
-      <select id="alDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option><option value="" ${st.days===""?"selected":""}>전체</option></select>
+      <select id="alDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option></select>
       <span class="note">${L.length}건${R.total&&R.total>rows.length?` (최근 ${rows.length}건만 불러옴 · 전체 ${R.total}건)`:""}</span><span class="spacer"></span><button class="btn sm" id="alRe">새로고침</button></div>
       <div class="llwrap">${L.length?`<table class="lltab"><thead><tr><th>시각</th><th>이름</th><th>권한</th><th>한 일</th><th>내용</th><th>기기 · 브라우저</th></tr></thead><tbody>${tr}</tbody></table>`:`<p class="note" style="padding:10px">기록이 없습니다. (12/9 이 기능을 넣은 뒤부터 기록됩니다)</p>`}</div>
-      <p class="note" style="margin:6px 0 0">기록하는 것: 탭 이동 · 납품카드 발행 · 출고 확정(취소) · 변경 이력 조회 · 관리자 배차와 비교 · 프로그램/관리자 배차로 보기 · 납품계획 양식으로 보기 · 엑셀 업로드 · 엑셀 받기${R.local?" · <span class=\"warnc\">공유 서버를 안 써서 이 브라우저 기록만 보입니다</span>":""}</p>`; };
+      <p class="note" style="margin:6px 0 0"><b>최근 30일만 보관</b> (그 전 기록은 서버에서 자동으로 지움) · 기록하는 것: 탭 이동 · 납품카드 발행 · 출고 확정(취소) · 변경 이력 조회 · 관리자 배차와 비교 · 프로그램/관리자 배차로 보기 · 납품계획 양식으로 보기 · 엑셀 업로드 · 엑셀 받기${R.local?" · <span class=\"warnc\">공유 서버를 안 써서 이 브라우저 기록만 보입니다</span>":""}</p>`; };
   const draw=()=>{ h.innerHTML=shell(body()); setHeadWire(h);
     h.querySelector("#alName").onchange=e=>{ st.name=e.target.value; draw(); }; h.querySelector("#alKind").onchange=e=>{ st.kind=e.target.value; draw(); };
     h.querySelector("#alDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#alRe").onclick=()=>openActLog(); };
@@ -4721,7 +4721,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-09z";
+const APP_VER="2026-12-09z2";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
