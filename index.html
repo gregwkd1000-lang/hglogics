@@ -65,7 +65,7 @@ button,input,select{font:inherit;color:inherit}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.ghost{border-color:transparent;background:transparent}
 .btn.sm{height:28px;padding:0 9px;font-size:12.5px}
-.btn.danger{color:var(--neg)}.btn.warn{background:#F29900;border-color:#F29900;color:#fff}.btn.warn:hover{background:#D98800}
+.btn.danger{color:var(--neg)}.cardcust{display:inline-block;color:#fff;font-weight:600;border-radius:4px;padding:1px 7px;font-size:12px}.btn.warn{background:#F29900;border-color:#F29900;color:#fff}.btn.warn:hover{background:#D98800}
 .tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;padding-bottom:0}
 .tab{border:0;background:transparent;padding:8px 12px 9px;cursor:pointer;font-size:13.5px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap;font-weight:500}
 .tab:hover{color:var(--fg)}
@@ -835,13 +835,22 @@ function seSet(sn,r,c,v){ const ed=S.sedits||(S.sedits={}); ed[sn]=ed[sn]||{}; c
     slogPush({sheet:sn,ref:XLSX.utils.encode_cell({r,c}),row:r+1,col:H?String(sh.raw[H.row][c]??""):"",pn:String(g("품번")??""),day:seCellText(g("일자")),from:prev,to:sh.disp[r][c]}); } }
 /* (12/9) 변동 이력: 입고 상세·출고 상세·입출고 칸을 프로그램에서 고친 기록 (누가·언제·어느 칸·전→후). 서버 상태 dispatch.editlog.s.* (1분 확인에는 안 섞임) */
 var SLOG={q:[],t:null,quiet:0};
-function slogPush(rec){ try{ if(typeof AUTH==="undefined"||!AUTH.me) return; const r=Object.assign({at:Date.now(),by:AUTH.me.name,file:S.active?S.active.name:""},rec);
+function slogPush(rec){ try{ if(typeof AUTH==="undefined"||!AUTH.me) return; const r=Object.assign({at:Date.now(),by:AUTH.me.name,role:AUTH.me.role,file:S.active?S.active.name:""},rec);
     if(!USE_API){ const a=JSON.parse(localStorage.getItem("dispatch.sheetlog")||"[]"); a.push(r); localStorage.setItem("dispatch.sheetlog",JSON.stringify(a.slice(-5000))); return; }
     SLOG.q.push(r); clearTimeout(SLOG.t); SLOG.t=setTimeout(slogFlush,2000); }catch(e){ console.warn("sheetlog",e); } }
 async function slogFlush(){ clearTimeout(SLOG.t); if(!SLOG.q.length||!srvCanWrite()) return; const items=SLOG.q.splice(0);
   try{ const j=await api("setState",{key:`dispatch.editlog.s.${Date.now()}_${Math.random().toString(36).slice(2,6)}`,value:JSON.stringify(items)}); if(!j.ok) throw new Error(j.error); }catch(e){ SLOG.q.unshift(...items); console.warn("sheetlog",e); } }
 addEventListener("pagehide",()=>{ try{ if(!SLOG.q.length||!srvCanWrite()) return; const items=SLOG.q.splice(0);
   fetch(API,{method:"POST",keepalive:true,body:JSON.stringify({action:"setState",token:SRV.token,key:`dispatch.editlog.s.${Date.now()}_${Math.random().toString(36).slice(2,6)}`,value:JSON.stringify(items)})}).catch(()=>{}); }catch(e){} });
+/* (12/10) 관리자·조회 계정에는 마스터가 고친 변경·변동 이력을 안 보임 (마스터는 전부 봄).
+   마스터 이름 목록은 마스터가 로그인할 때 서버 상태 dispatch.masters 에 적어 둠 (예전 기록에는 role이 없어서 이름으로 가림) */
+async function masterNames(){ try{ if(USE_API){ const j=await api("getStates",{prefixes:["dispatch.masters"]}); const v=j.ok&&j.states&&j.states["dispatch.masters"]; return new Set(v?JSON.parse(v.value||"[]"):[]); }
+    return new Set(JSON.parse(localStorage.getItem("dispatch.members")||"[]").filter(m=>m.role==="admin").map(m=>m.name)); }catch(e){ console.warn(e); return new Set(); } }
+async function hideMasterRows(rows){ if(can("members")) return rows; const M=await masterNames(); return rows.filter(r=>r.role!=="admin"&&!M.has(r.by)); }
+async function syncMasters(){ try{ if(!USE_API||!AUTH.me||AUTH.me.role!=="admin") return; const l=await api("listUsers",{}); if(!l.ok) return;
+    const names=l.users.filter(u=>u.role==="admin").map(u=>u.name).sort(); const v=JSON.stringify(names);
+    const j=await api("getStates",{prefixes:["dispatch.masters"]}); const cur=j.ok&&j.states&&j.states["dispatch.masters"]; if(cur&&cur.value===v) return;
+    await api("setState",{key:"dispatch.masters",value:v}); }catch(e){ console.warn("syncMasters",e); } }
 async function readSheetLog(){ if(USE_API){ await slogFlush(); const j=await api("getStates",{prefixes:["dispatch.editlog.s."]}); if(!j.ok) throw new Error(j.error||"getStates");
     return Object.values(j.states||{}).flatMap(x=>{ try{ const v=JSON.parse(x.value); return Array.isArray(v)?v:[v]; }catch(e){ return []; } }); }
   try{ return JSON.parse(localStorage.getItem("dispatch.sheetlog")||"[]"); }catch(e){ return []; } }
@@ -850,7 +859,7 @@ async function openSheetLog(sheet){ if(!can("upload")) return; const h=document.
   const shell=body=>`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="변동 이력"><div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">변동 이력</h3><span class="note">입고 상세 · 출고 상세 · 입출고 칸을 프로그램에서 고친 기록</span><span class="spacer"></span><button class="btn sm" id="slX">닫기</button></div>${body}</div></div>`;
   const wire=()=>{ h.querySelector("#slX").onclick=()=>{ h.innerHTML=""; }; };
   h.innerHTML=shell(`<p class="note">변동 이력을 불러오는 중…</p>`); wire();
-  let rows; try{ rows=(await readSheetLog()).sort((a,b)=>b.at-a.at); }catch(e){ h.innerHTML=shell(`<p class="note">변동 이력을 불러오지 못했습니다: ${esc(String(e&&e.message||e))}</p>`); wire(); return; }
+  let rows; try{ rows=(await hideMasterRows(await readSheetLog())).sort((a,b)=>b.at-a.at); }catch(e){ h.innerHTML=shell(`<p class="note">변동 이력을 불러오지 못했습니다: ${esc(String(e&&e.message||e))}</p>`); wire(); return; }
   const names=[...new Set(rows.map(r=>r.by).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko"));
   const st={sheet:SLOG_SHEETS.includes(sheet)?sheet:"",by:"",days:"7",q:""}; const p2=n=>String(n).padStart(2,"0"); const wd=d=>"일월화수목금토"[d.getDay()];
   const chg=r=>r.what?`<b>${esc(r.what)}</b>${r.from!=null||r.to!=null?` <span class="note">(${esc(r.from??"")} → ${esc(r.to??"")})</span>`:""}${r.memo!=null?`<div class="note" style="white-space:pre-wrap">메모: ${esc(r.memo||"(지움)")}</div>`:""}`
@@ -2961,7 +2970,7 @@ async function logEdit(dI,rI,ti){ try{ const P=S.plan; if(!P) return; const d=P.
   else { const all=JSON.parse(localStorage.getItem("dispatch.editlog")||"{}"); if(a===b) delete all[id]; else all[id]=rec; localStorage.setItem("dispatch.editlog",JSON.stringify(all)); }
 }catch(e){ console.error(e); } }
 /* (12/9) 배차표 수기 변경 이력: 한 번 바꿀 때마다 한 줄씩 (누가·언제·어느 칸·전→후·이유). 서버 상태 dispatch.editlog.h.<배차날짜>.<시각> (1분 확인에는 안 섞임) */
-function chgLog(ev){ try{ const P=S.plan; const day=P&&P.date instanceof Date?dayKey(P.date):""; const rec=Object.assign({day,by:AUTH.me?AUTH.me.name:"",at:Date.now()},ev);
+function chgLog(ev){ try{ const P=S.plan; const day=P&&P.date instanceof Date?dayKey(P.date):""; const rec=Object.assign({day,by:AUTH.me?AUTH.me.name:"",role:AUTH.me?AUTH.me.role:"",at:Date.now()},ev);
     if(USE_API){ if(srvCanWrite()){ const k=`dispatch.editlog.h.${day}.${rec.at}_${Math.random().toString(36).slice(2,6)}`; api("setState",{key:k,value:JSON.stringify(rec)}).catch(e=>console.warn("chglog",e)); } return; }
     const all=JSON.parse(localStorage.getItem("dispatch.chglog")||"[]"); all.push(rec); while(all.length>3000) all.shift(); localStorage.setItem("dispatch.chglog",JSON.stringify(all)); }catch(e){ console.error(e); } }
 function chgCell(d,r,t,kind,from,to,extra){ const P=S.plan; const D=P&&P.dests[d], row=D&&D.rows[r]; if(!row) return;
@@ -2973,7 +2982,7 @@ async function openChgLog(){ const h=document.getElementById("dlgHost");
   const shell=body=>`<div class="overlay"><div class="dialog memdlg setdlg" role="dialog" aria-modal="true" aria-label="변경 이력"><div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">배차표 변경 이력</h3><span class="spacer"></span><button class="btn sm" id="chX">닫기</button></div>${body}</div></div>`;
   const wire=()=>{ h.querySelector("#chX").onclick=()=>{ h.innerHTML=""; }; };
   h.innerHTML=shell(`<p class="note">변경 이력을 불러오는 중…</p>`); wire();
-  let rows; try{ rows=(await readChgLog()).sort((a,b)=>b.at-a.at); }catch(e){ h.innerHTML=shell(`<p class="note">변경 이력을 불러오지 못했습니다: ${esc(String(e&&e.message||e))}</p>`); wire(); return; }
+  let rows; try{ rows=(await hideMasterRows(await readChgLog())).sort((a,b)=>b.at-a.at); }catch(e){ h.innerHTML=shell(`<p class="note">변경 이력을 불러오지 못했습니다: ${esc(String(e&&e.message||e))}</p>`); wire(); return; }
   const names=[...new Set(rows.map(r=>r.by).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")), dests=[...new Set(rows.map(r=>r.dest).filter(Boolean))];
   const st={by:"",dest:"",days:"30"}; const p2=n=>String(n).padStart(2,"0"); const wd=d=>"일월화수목금토"[d.getDay()];
   const fd=k=>{ const x=String(k||""); return x.length===8?`${+x.slice(4,6)}/${+x.slice(6)}`:x; };
@@ -3421,13 +3430,16 @@ function oddWhy(c,od){ od=od||oddLoad(); const w=[];
   return w.join(" · "); }
 const cardOpen=c=>c.eligible&&!["created","filled","sending"].includes(c.status);
 function cardWarnings(P){ try{ const od=oddLoad(); return Object.entries(od).map(([pn,o])=>({lv:"bad",t:`납품카드 짜투리: 납입품목정보관리 ${oddTxt(pn,o)} 용기당 수량이 ${o.set}개로 바뀌어 있습니다 → 짜투리 카드 출력까지 마쳤으면 납품카드 칸의 [원래대로 되돌리기]`})).concat(cardList(P).filter(c=>c.changed).map(c=>({lv:"bad",t:`납품카드: ${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label} 카드가 ${CARD_ST[c.status]} 상태인데 배차(시간·수량)가 바뀌었습니다 → 현대차에서 생성취소 후 재발행 필요`}))); }catch(e){ return []; } }
+/* (12/10) 납품카드 표: 고객사마다 색 (배차 규칙 순서대로) */
+const CARD_PAL=["#1A73E8","#1E8E3E","#E8710A","#9334E6","#00897B","#D01884","#795548","#5F6368"];
+function cardColor(d){ const ks=[...new Set(RULES.dests.map(x=>String(x.key)))]; const i=ks.indexOf(String(d.key)); return CARD_PAL[(i<0?0:i)%CARD_PAL.length]; }
 function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); return ""; } if(!L.length) return ""; S.cardSel=S.cardSel||new Set();
   const edit=can("upload"); const busy=!!S.cardBusy; const nm=d=>esc(String(d.short||d.key).replace(/\n/g," "));
   const pill=c=>{ const cls=c.status==="created"?"good":c.status==="error"?"bad":c.status==="filled"||c.status==="sending"?"warn":""; return `<span class="pill ${cls}">${CARD_ST[c.status]||c.status}</span>`; };
   const od=oddLoad(); const odK=Object.keys(od); const why=c=>cardOpen(c)?oddWhy(c,od):"";
   const blocked=c=>c.status==="created"||c.status==="filled"||c.status==="sending"||!c.eligible||!!why(c);
-  const rows=L.map(c=>`<tr${c.changed?` style="background:var(--warn-soft)"`:""}><td>${edit?`<input type="checkbox" data-cardsel="${esc(c.card.id)}" ${S.cardSel.has(c.card.id)&&!blocked(c)?"checked":""} ${blocked(c)||busy?"disabled":""} aria-label="${esc(c.card.id)} 선택">`:""}</td>
-    <td><b>${nm(c.d)}</b> ${esc(c.t.label)}</td><td>${esc(c.card.factory||"-")}</td><td style="white-space:nowrap">${esc(c.card.depDate.slice(5))} ${esc(c.card.depTime)} → ${esc(c.card.arrDate.slice(5))} ${esc(c.card.arrTime)}</td>
+  const rows=L.map(c=>`<tr style="box-shadow:inset 5px 0 0 ${cardColor(c.d)};${c.changed?"background:var(--warn-soft)":`background:color-mix(in srgb,${cardColor(c.d)} 7%,transparent)`}"><td style="padding-left:12px">${edit?`<input type="checkbox" data-cardsel="${esc(c.card.id)}" ${S.cardSel.has(c.card.id)&&!blocked(c)?"checked":""} ${blocked(c)||busy?"disabled":""} aria-label="${esc(c.card.id)} 선택">`:""}</td>
+    <td style="white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${nm(c.d)}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory||"-")}</td><td style="white-space:nowrap">${esc(c.card.depDate.slice(5))} ${esc(c.card.depTime)} → ${esc(c.card.arrDate.slice(5))} ${esc(c.card.arrTime)}</td>
     <td>${c.card.items.map(it=>{ const o=(c.odd||[]).find(x=>x.pn===it.itemNo); return `${esc(it.itemNo)} <b>${fmtN(it.qty)}</b>${o?` <span class="pill warn" title="용기 하나를 못 채움 → 납입품목정보관리 용기당 수량을 ${o.r}로 바꾼 뒤 이 카드 발행">짜투리 · 용기당 ${o.r}</span>${o.mixed?` <span class="note" style="color:var(--neg)">정상 용기와 섞임 — 확인</span>`:""}`:""}`; }).join("<br>")}</td>
     <td>${pill(c)}${c.status==="filled"?`<div class="note" style="margin:2px 0 0;color:var(--warn)">현대차 화면에서 [생성]을 눌러주세요</div>`:""}${c.status==="error"&&c.msg?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.msg)}</div>`:""}
       ${c.changed?`<div class="note" style="margin:2px 0 0;color:var(--neg)">배차가 바뀜 → 현대차에서 생성취소 후 재발행 필요</div>`:""}${c.errs.length&&c.eligible?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.errs.join(" · "))}</div>`:""}${!c.eligible?`<div class="note" style="margin:2px 0 0">발행 대상 아님 (${esc(c.card.factory||"공장 없음")})</div>`:""}${why(c)?`<div class="note" style="margin:2px 0 0;color:var(--neg)">⛔ ${esc(why(c))}</div>`:""}
@@ -3497,7 +3509,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   if(!ver){ await dialogBox(`<h3 style="margin:0">크롬 확장 '납품카드 자동발행'이 필요합니다</h3><p style="margin:0">크롬에 확장 프로그램 <b>납품카드 자동발행 (HMG Partner)</b>을 설치·켜고, 이 프로그램을 <b>깃허브 웹사이트</b>(확장 v0.5.5 이상) 또는 <b>http://localhost</b> 주소로 열어 주세요. 확장을 켠 뒤에는 이 탭을 새로고침(F5)하세요.</p><p class="note" style="margin:0">지금 주소: ${esc(location.origin==="null"?location.protocol+"// (파일로 열림)":location.origin)} · 다른 주소(파일로 연 html, claude.ai, 카카오클라우드 등)는 확장 manifest.json의 matches에 그 주소를 추가해야 연결됩니다.</p>`,"확인",560); return; }
   const tot=pick.reduce((s,c)=>s+c.card.items.length,0);
   const ok=await dialogBox(`<h3 style="margin:0">납품카드 ${pick.length}장 발행</h3><p style="margin:0">확장(${esc(ver)})이 현대차 납품카드발행(VMI) 화면에 아래 내용을 입력합니다. 입력이 끝나면 현대차 화면에서 <b>[생성]</b>을 눌러 주세요. 차량번호는 확장이 11/11/1111로 넣습니다.</p>
-    <div style="max-height:50vh;overflow:auto"><table class="mini" style="margin:0"><thead><tr><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th></tr></thead><tbody>${pick.map(c=>`<tr><td>${esc(String(c.d.short||c.d.key))} ${esc(c.t.label)}</td><td>${esc(c.card.factory)}</td><td style="white-space:nowrap">${esc(c.card.depDate)} ${esc(c.card.depTime)} → ${esc(c.card.arrDate)} ${esc(c.card.arrTime)}</td><td>${c.card.items.map(it=>`${esc(it.itemNo)} ${fmtN(it.qty)}개`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
+    <div style="max-height:50vh;overflow:auto"><table class="mini" style="margin:0"><thead><tr><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th></tr></thead><tbody>${pick.map(c=>`<tr style="box-shadow:inset 5px 0 0 ${cardColor(c.d)}"><td style="padding-left:12px;white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${esc(String(c.d.short||c.d.key).replace(/\n/g," "))}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory)}</td><td style="white-space:nowrap">${esc(c.card.depDate)} ${esc(c.card.depTime)} → ${esc(c.card.arrDate)} ${esc(c.card.arrTime)}</td><td>${c.card.items.map(it=>`${esc(it.itemNo)} ${fmtN(it.qty)}개`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
     <p style="margin:0"><b>총 ${pick.length}장</b> · 품목 ${tot}줄</p>`,`${pick.length}장 발행`,760);
   if(!ok) return;
   actLog("납품카드 발행",`${fmtMD(P.date)} 배차 · ${pick.length}장 (${pick.map(c=>`${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label}`).join(", ")})${pick.some(c=>c.odd&&c.odd.length)?" · 짜투리 포함":""}`);
@@ -4604,7 +4616,7 @@ function openMyPw(){ const me=AUTH.me; if(!me) return; const h=document.getEleme
         const nm=await makeMember(me.name,n,u.role); await putMember({...u,salt:nm.salt,hash:nm.hash}); AUTH.me.hash=nm.hash; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} }
       h.innerHTML=""; toast("비밀번호를 바꿨습니다 · 다른 기기에서는 새 비밀번호로 다시 로그인해야 합니다",5000);
     }catch(err){ console.error(err); $("pwOk").disabled=false; msg("바꾸지 못했습니다. 인터넷 연결을 확인해 주세요"); } }; }
-function renderWho(){ const h=document.getElementById("whoBox"); if(!h) return; const me=AUTH.me;
+function renderWho(){ const h=document.getElementById("whoBox"); if(!h) return; const me=AUTH.me; if(me&&me.role==="admin"&&!AUTH._ms){ AUTH._ms=1; setTimeout(syncMasters,3000); }
   h.innerHTML=me?`<span class="who" title="${esc(ROLE_KO[me.role])} 권한">${esc(me.name)} <span class="pill ${me.role==="admin"?"good":""}">${ROLE_KO[me.role]}</span></span><button class="btn sm" id="memBtn" type="button" title="${me.role==="admin"?"회원 관리 · 로그인 이력 · 비밀번호 변경":"비밀번호 변경"}">설정</button><button class="btn sm ghost" id="outBtn" type="button">로그아웃</button>`:"";
   const ub=document.getElementById("uploadBtn"); if(ub){ ub.disabled=!can("upload"); ub.title=can("upload")?"":"조회 권한은 업로드할 수 없습니다"; }
   const mb=document.getElementById("memBtn"); if(mb) mb.onclick=()=>can("members")?openMembers():openMyPw(); const ob=document.getElementById("outBtn"); if(ob) ob.onclick=logout; }
@@ -4714,7 +4726,7 @@ async function openActLog(){ if(!can("members")) return; const h=document.getEle
     h.querySelector("#alDays").onchange=e=>{ st.days=e.target.value; draw(); }; h.querySelector("#alRe").onclick=()=>openActLog(); };
   draw(); }
 /* 서버 모드: 회원 등록·권한·삭제·비밀번호 → 서버가 확인하고 저장 */
-async function memOp(action,body){ try{ const j=await api(action,body); if(j.ok){ const l=await api("listUsers",{}); if(l.ok) AUTH.members=l.users; } return j; }catch(e){ console.error(e); return {ok:false,error:"net"}; } }
+async function memOp(action,body){ try{ const j=await api(action,body); if(j.ok){ const l=await api("listUsers",{}); if(l.ok) AUTH.members=l.users; syncMasters(); } return j; }catch(e){ console.error(e); return {ok:false,error:"net"}; } }
 function srvMsg(j){ return ({exists:"이미 등록된 이름입니다",len:"비밀번호는 4~20자리로 넣어 주세요",name:"이름을 넣어 주세요",self:"내 계정의 권한·삭제는 바꿀 수 없습니다",admin:"마스터만 할 수 있습니다",view:"조회 권한은 수정할 수 없습니다",net:"서버에 연결하지 못했습니다",auth:"로그인이 풀렸습니다. 다시 로그인해 주세요",none:"없는 회원입니다"})[j&&j.error]||"처리하지 못했습니다 ("+(j&&j.error)+")"; }
 async function srvLogin(g,nm,pw,m){ const first=!AUTH.hasUsers; const go=g.querySelector("#gtGo"); m.className="hint";
   if(first){ const pw2=g.querySelector("#gtCode2").value; if(pw.length<4||pw.length>20){ m.textContent="비밀번호는 4~20자리로 넣어 주세요"; return; } if(pw!==pw2){ m.textContent="두 비밀번호가 다릅니다"; return; } }
@@ -4779,7 +4791,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-10c";
+const APP_VER="2026-12-10d";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
