@@ -2046,7 +2046,7 @@ let rsT; window.addEventListener("resize",()=>{ clearTimeout(rsT); rsT=setTimeou
    자동 배차
    ===================================================================== */
 const DEFAULT_RULES = {
-  ver:45,
+  ver:46,
   kakao:{head:"강호, 진우, 에프유, 에프유 RG3, 1공장, 정명, 3공장",body:"강호, 1공장, 진우, 정명, 3공장, 에프유, 에프유 RG3",extra:"1공장"},
   vehicles:[
     {no:"5516",driver:"박무성",ton:"5톤",cap:12,color:"#FFFF00"},
@@ -2064,7 +2064,7 @@ const DEFAULT_RULES = {
     {name:"정명산업",key:"정명",short:"정명",order:"pn",method:"alc",alcMode:"deadline",maxPal:8,fillFirst:false,nextSlots:1.5,nextBuf:8,weekendAvg:true,evenSpread:true,evenLate:true,oneTripMax:8,
       parts:[["HP01","36600-3WAA0"],["HP02","36600-3WAA5"],["HP03","36600-3WAB0"],["HR01","36600-3WCA0"],["HR02","36600-3WCA5"],["HR03","36600-3WCB0"],["HR04","36600-3WCB5"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:30",veh:"5451",cover:6,note:"1직 1번째 타임"},{label:"2차",time:"17:00",veh:"5451",cover:99,note:"2직 1번째 타임"}]},
-    {name:"3공장",key:"3공장",short:"3공장",order:"alc",method:"alc",alcMode:"deadline",jitT:3,maxPal:4,habit:true,habitDays:14,fillFirst:false,levelAll:true,evenSpread:true,nextSlots:1.5,nextBuf:4,nextCover:3,nextRoundDown:true,weekendAvg:true,nextCapHard:true,nextTarget:3,nextTargetMax:3,prefill:false,cardOddSet:true,
+    {name:"3공장",key:"3공장",short:"3공장",order:"alc",method:"alc",alcMode:"deadline",jitT:3,maxPal:4,habit:true,habitDays:14,fillFirst:false,levelAll:true,evenSpread:true,nextSlots:1.5,nextBuf:4,nextCover:3,nextRoundDown:true,weekendAvg:true,nextCapHard:true,nextTarget:3,nextTargetMax:3,prefill:true,cardOddSet:true,
       parts:[["DNA","36600-2BBA4"],["DNB","36600-2BBA5"],["DNG","36600-2BBA6"],["DNC","36600-2BBG0"],["DNF","36600-2BBG1"],["DNH","36600-2BBH0"],["DNJ","36600-2BBJ0"],["DNK","36600-2BBK0"],["DNL","36600-2BBL0"],["JQ1","36600-2BJA0"],["JQ2","36600-2BJB0"],["Y15","36600-2BEF3"]].map(([alc,pn])=>({pn,alc,hl:alc==="JQ1"})),
       trips:[{label:"1차",time:"07시",veh:"2446",cover:2,note:"1직 1번째 타임"},{label:"2차",time:"11시",veh:"2446",cover:3,note:"1직 3번째 타임"},{label:"3차",time:"14시",veh:"5516",alt:"3252",cover:4,note:"1직 4번째 타임"},{label:"4차",time:"17시",veh:"5516",alt:"2446",cover:6,note:"2직 2번째 타임"},{label:"5차",time:"21시",veh:"5516",alt:"2446",cover:99,note:"2직 3번째 타임"},{label:"명일 1차",time:"07시",veh:"2446",next:true}]},
     {name:"에프유",key:"에프유",short:"에프유",order:"pn",method:"alc",alcMode:"deadline",balance:0,balanceSkip1:true,maxPal:8,askPal:1,firstTol:3,spareTol:-4,spareAuto:true,evenLate:true,showEmpty:true,oneBefore:true,fillFirst:false,levelAll:true,evenSpread:true,smallTrip:"2차",nextSlots:1,nextCover:2,nextAddBuf:6,nextTol:0,nextTarget:7,nextTargetMax:7,weekendAvg:true,
@@ -2175,6 +2175,7 @@ if(RULES.ver<44){ RULES.dests.forEach(d=>{
     if(d.key==="에프유"){ if(d.nextTargetMax===8) d.nextTargetMax=7; if(d.weekendAvg==null) d.weekendAvg=true; } });   // 37.1→37.7% · 61.4→63.5%
   RULES.ver=44; saveRules(); }
 if(RULES.ver<45){ RULES.dests.forEach(d=>{ if(d.key==="3공장"&&d.cardOddSet==null) d.cardOddSet=true; }); RULES.ver=45; saveRules(); }   // (12/10) 3공장 짜투리 카드: 용기당 수량 바꿔 따로 발행
+if(RULES.ver<46){ RULES.dests.forEach(d=>{ if(d.key==="3공장"&&d.prefill===false) d.prefill=true; }); RULES.ver=46; saveRules(); }   // (12/11) 3공장 빈 자리에 내일분 미리 싣기 켬 (10~11월 43일 칸 +0.3%p, 12월 5일 같음)
 const dayKey = d => d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
 const fmtTitleDate = d => `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${"일월화수목금토"[d.getDay()]}요일`;
 const vehOf = no => RULES.vehicles.find(v=>v.no===String(no));
@@ -4791,7 +4792,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-10d";
+const APP_VER="2026-12-11a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
