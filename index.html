@@ -3484,7 +3484,9 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   if(a==="none"){ S.cardSel=new Set(); cardRedraw(); return; }
   if(a==="cancel"){ try{ window.postMessage({channel:CARD_CH,type:"CANCEL"},cardTgt()); }catch(err){} toast("발행 중단을 보냈습니다"); return; }
   if(a!=="issue") return;
-  let pick=L.filter(c=>S.cardSel&&S.cardSel.has(c.card.id)&&cardOpen(c));
+  // (12/11) 화면에 실제로 체크된 카드만 (짜투리로 막혀 빈칸으로 보이는 카드가 예전 선택으로 남아 경고가 뜨던 문제)
+  const shownChk=[...document.querySelectorAll('input[data-cardsel]')]; const shownOn=new Set(shownChk.filter(x=>x.checked).map(x=>x.dataset.cardsel));
+  let pick=L.filter(c=>S.cardSel&&S.cardSel.has(c.card.id)&&cardOpen(c)&&(!shownChk.length||shownOn.has(c.card.id)));
   if(!pick.length){ toast("발행할 배차를 골라 주세요 (미발행·오류·취소 건만)"); return; }
   { const od=oddLoad(); const ob=pick.filter(c=>oddWhy(c,od)); if(ob.length){ const rest=pick.filter(c=>!oddWhy(c,od));   // 다른 PC에서 용기당 수량 상태가 바뀐 경우까지 한 번 더 막음
     const go=await dialogBox(`<h3 style="margin:0">짜투리 용기당 수량 때문에 지금 발행하면 안 되는 카드</h3><ul style="margin:0">${ob.map(c=>`<li><b>${esc(String(c.d.short||c.d.key).replace(/\n/g," "))} ${esc(c.t.label)}</b>: ${esc(oddWhy(c,od))}</li>`).join("")}</ul>${rest.length?`<p style="margin:0">나머지 ${rest.length}장만 발행할까요?</p>`:""}`,rest.length?`나머지 ${rest.length}장 발행`:"확인",560);
@@ -4829,7 +4831,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-11l";
+const APP_VER="2026-12-11m";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
