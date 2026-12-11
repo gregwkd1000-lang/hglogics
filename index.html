@@ -3388,7 +3388,7 @@ const CARD_CH="HANGANG_DELIVERY";
 const CARD_PLANT={"강호":"1공장","진우":"2공장","정명":"2공장","3공장":"3공장","에프유":"5공장","P511":"5공장"};   // 관리자 납품계획 '공장' 열(10~12월)
 const CARD_ST={none:"미발행",sending:"전송 중",filled:"입력완료",created:"발행완료",error:"오류",cancelled:"취소"};
 function cardTgt(){ return location.protocol==="file:"||!location.origin||location.origin==="null"?"*":location.origin; }   /* 파일로 연 html은 origin이 불투명해 "*" (같은 창 안에서만 오감) */
-function checkDeliveryExtension(timeout=800){ return new Promise(resolve=>{ const h=e=>{ if(e.source===window&&e.data&&e.data.channel===CARD_CH&&e.data.type==="PONG"){ window.removeEventListener("message",h); resolve(e.data.version||"?"); } };
+function checkDeliveryExtension(timeout=1500){ return new Promise(resolve=>{ const h=e=>{ if(e.source===window&&e.data&&e.data.channel===CARD_CH&&e.data.type==="PONG"){ window.removeEventListener("message",h); resolve(e.data.version||"?"); } };
   window.addEventListener("message",h); try{ window.postMessage({channel:CARD_CH,type:"PING"},cardTgt()); }catch(e){} setTimeout(()=>{ window.removeEventListener("message",h); resolve(null); },timeout); }); }
 function issueDeliveryCards(cards,onStatus){ return new Promise((resolve,reject)=>{ const requestId=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2));
   const h=e=>{ const d=e.data; if(e.source!==window||!d||d.channel!==CARD_CH||d.requestId!==requestId) return;
@@ -3539,7 +3539,9 @@ async function packAuto(items,plant,what){ const h=document.getElementById("dlgH
 function packResHTML(r){ const L=(r&&r.items)||[]; if(!L.length) return `<p style="margin:0;color:var(--neg)">${esc((r&&r.error)||"확장 응답 없음")}</p>`;
   return `<table class="mini" style="margin:0"><thead><tr><th>품번</th><th class="num">전</th><th class="num">후</th><th>결과</th></tr></thead><tbody>${L.map(x=>`<tr><td>${esc(x.pn)}</td><td class="num">${esc(x.from??"-")}</td><td class="num"><b>${esc(x.to??"-")}</b></td><td>${x.ok?`<span class="pill good">${x.same?"이미 그 값":"바뀜 · 저장 확인"}</span>`:`<span style="color:var(--neg)">${esc(x.error||"실패")}</span>`}</td></tr>`).join("")}</tbody></table>`; }
 async function packCanAuto(){ const v=await checkDeliveryExtension(); return {v, ok:!!v&&!verLt(v,PACK_MIN)}; }
-const packChk=(ca,what)=>`<label style="display:flex;gap:6px;align-items:flex-start;margin:2px 0"><input type="checkbox" id="packAuto" ${ca.ok?"checked":"disabled"} onchange="window.__packAuto=this.checked"><span><b>확장으로 현대차 값까지 ${what}·저장</b> <span class="note">(현대차에서 납입품목정보관리 화면을 열어 두세요)</span>${ca.ok?"":`<br><span class="note" style="color:var(--neg)">확장 v${PACK_MIN} 이상이 필요합니다 (지금 ${ca.v?`v${esc(ca.v)}`:"연결 안 됨"}) → [확장 프로그램 받기]</span>`}</span></label>`;
+const packYes=(on,what)=>on?`확장으로 ${what}`:`직접 ${what==="바꾸기"?"바꿨음":"되돌렸음"}`;
+const packWarn=(ca,what)=>ca.ok?"":`<div class="wn bad" style="margin:0"><b>확장 v${PACK_MIN}이 연결되지 않아 현대차 값은 자동으로 ${what==="바꾸기"?"바뀌지":"되돌려지지"} 않습니다.</b> (지금 ${ca.v?`v${esc(ca.v)}`:"연결 안 됨"})<br>현대차에서 직접 ${what==="바꾸기"?"바꾸고":"되돌리고"} 저장했을 때만 [${packYes(false,what)}]을 누르세요. 자동으로 하려면: 확장 v${PACK_MIN} 설치 → chrome://extensions 새로고침(↻) → <b>이 화면 F5</b> 후 다시.</div>`;
+const packChk=(ca,what)=>`<label style="display:flex;gap:6px;align-items:flex-start;margin:2px 0"><input type="checkbox" id="packAuto" ${ca.ok?"checked":"disabled"} onchange="window.__packAuto=this.checked;var y=document.getElementById('dYes');if(y)y.textContent=this.checked?'${packYes(true,what)}':'${packYes(false,what)}'"><span><b>확장으로 현대차 값까지 ${what}·저장</b> <span class="note">(현대차에서 납입품목정보관리 화면을 열어 두세요)</span>${ca.ok?"":`<br><span class="note" style="color:var(--neg)">확장 v${PACK_MIN} 이상이 필요합니다 (지금 ${ca.v?`v${esc(ca.v)}`:"연결 안 됨"}) → [확장 프로그램 받기]</span>`}</span></label>`;
 document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.closest("[data-oddset]"); if(!b||!S.plan) return; if(!can("upload")){ toast("조회 권한은 바꿀 수 없습니다"); return; }
   const L=cardList(S.plan); const od=oddLoad(); const G=cardOddGroups(L);
   const match=g=>g.set.every(o=>od[o.pn]&&Number(od[o.pn].set)===o.r);
@@ -3550,7 +3552,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   const normalLeft=L.filter(c=>cardOpen(c)&&c.card.items.some(it=>pns.has(it.itemNo)&&!(c.odd||[]).some(o=>o.pn===it.itemNo)));   // 같은 품번이 정상 용기로 든 미발행 카드
   const cur=o=>od[o.pn]?Number(od[o.pn].set):o.unit;
   const ca=await packCanAuto(); window.__packAuto=ca.ok;
-  const ok=await dialogBox(`<h3 style="margin:0">짜투리 용기당 수량 바꾸기</h3>
+  const ok=await dialogBox(`<h3 style="margin:0">짜투리 용기당 수량 바꾸기</h3>${packWarn(ca,"바꾸기")}
     <p style="margin:0">현대차 <b>납입품목정보관리</b>의 <b>용기당 수량</b>(아래 칸)을 다음처럼 바꿉니다.</p>
     <table class="mini" style="margin:0"><thead><tr><th>품번</th><th>ALC</th><th class="num">지금</th><th class="num">바꿀 값</th><th class="num">원래</th></tr></thead><tbody>${g.set.map(o=>`<tr><td><b>${esc(o.pn)}</b></td><td>${esc(o.alc)}</td><td class="num">${cur(o)}</td><td class="num"><b style="color:var(--neg);font-size:16px">${o.r}</b></td><td class="num">${o.unit}</td></tr>`).join("")}</tbody></table>
     <p style="margin:0">바꾼 뒤 발행할 짜투리 카드 <b>${g.cards.length}장</b>: ${g.cards.map(cardNm).map(esc).join(", ")}</p>
@@ -3558,14 +3560,14 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     ${now&&now.cards.length?`<p style="margin:0;color:var(--neg)"><b>⚠ 지금 값으로 발행할 짜투리 카드</b>(${now.cards.map(cardNm).map(esc).join(", ")})가 아직 남아 있습니다.</p>`:""}
     ${G.length>1?`<p class="note" style="margin:0">짜투리 개수가 다른 카드가 더 있습니다 (${G.filter(x=>x!==g).map(x=>x.set.map(o=>`${o.alc||o.pn} ${o.r}개`).join("+")+` ${x.cards.length}장`).join(", ")}) → 이 카드들 출력 뒤 이 버튼을 다시 누르면 다음 값을 알려 드립니다.</p>`:""}
     ${packChk(ca,"바꾸기")}
-    <p class="note" style="margin:0">체크하면 확장이 바꾸고 저장까지 합니다. 체크를 끄면 현대차에서 직접 바꾸고 저장한 뒤 [진행]을 누르세요. 끝나면 모든 PC에 "바뀌어 있음"이 표시되고 짜투리 카드 ${g.cards.length}장이 선택됩니다 → [납품카드 발행]</p>`,"진행",620);
+    <p class="note" style="margin:0">체크하면 확장이 바꾸고 저장까지 합니다. 체크를 끄면 현대차에서 직접 바꾸고 저장한 뒤 [직접 바꿨음]을 누르세요. 끝나면 모든 PC에 "바뀌어 있음"이 표시되고 짜투리 카드 ${g.cards.length}장이 선택됩니다 → [납품카드 발행]</p>`,packYes(ca.ok,"바꾸기"),620);
   if(!ok) return; const auto=!!window.__packAuto; let res=null;
   if(auto){ res=await packAuto(g.set.map(o=>({pn:o.pn,value:o.r,expect:cur(o)})),PACK_PLANT[cardPlant(g.cards[0].d)]||cardPlant(g.cards[0].d),"바꾸기"); }
   const od2=oddLoad(); const done=o=>!auto||(res&&res.items||[]).some(x=>x.pn===o.pn&&x.ok);
   g.set.filter(done).forEach(o=>{ const x=auto?(res.items||[]).find(y=>y.pn===o.pn):null; const orig=od2[o.pn]&&od2[o.pn].orig!=null?od2[o.pn].orig:(x&&x.from!=null&&x.from!==""&&!x.same?Number(x.from):cur(o));
     od2[o.pn]={set:o.r,unit:o.unit,orig,alc:o.alc,by:AUTH.me?AUTH.me.name:"",at:Date.now(),auto}; });
   if(g.set.some(done)) oddSave(od2);
-  if(auto&&!(res&&res.ok)){ render(); await dialogBox(`<h3 style="margin:0;color:var(--neg)">확장이 다 바꾸지 못했습니다</h3>${packResHTML(res)}<p style="margin:0">현대차 납입품목정보관리에서 값을 확인해 주세요. 못 바꾼 품번은 직접 바꾸고 저장한 뒤, 이 버튼을 다시 눌러 <b>체크를 끄고 [진행]</b>을 누르세요.</p>`,"확인",600); return; }
+  if(auto&&!(res&&res.ok)){ render(); await dialogBox(`<h3 style="margin:0;color:var(--neg)">확장이 다 바꾸지 못했습니다</h3>${packResHTML(res)}<p style="margin:0">현대차 납입품목정보관리에서 값을 확인해 주세요. 못 바꾼 품번은 직접 바꾸고 저장한 뒤, 이 버튼을 다시 눌러 <b>체크를 끄고 [직접 바꿨음]</b>을 누르세요.</p>`,"확인",600); return; }
   actLog("납품카드 짜투리 바꿈",g.set.map(o=>`${o.alc||o.pn} ${cur(o)}→${o.r}`).join(", ")+` (${g.cards.map(cardNm).join(", ")})${auto?" · 확장 자동":""}`);
   if(auto) await dialogBox(`<h3 style="margin:0">현대차 용기당수량을 바꿨습니다</h3>${packResHTML(res)}<p style="margin:0">짜투리 카드 ${g.cards.length}장을 선택해 둡니다 → [납품카드 발행] → 출력까지 마친 뒤 [원래대로 되돌리기]</p>`,"확인",560);
   S.cardSel=new Set(g.cards.map(c=>c.card.id)); render(); toast(`바꿨음 · 짜투리 카드 ${g.cards.length}장을 선택했습니다 → [납품카드 발행]`,6000); });
@@ -3574,13 +3576,13 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   const L=S.plan?cardList(S.plan):[]; const left=L.filter(c=>cardOpen(c)&&(c.odd||[]).some(o=>od[o.pn]&&Number(od[o.pn].set)===o.r));
   const fill=L.filter(c=>c.status==="filled"&&(c.odd||[]).some(o=>od[o.pn]));
   const ca=await packCanAuto(); window.__packAuto=ca.ok; const back0=o=>o.orig!=null?o.orig:o.unit;
-  const ok=await dialogBox(`<h3 style="margin:0">용기당 수량 원래대로 되돌리기</h3>
+  const ok=await dialogBox(`<h3 style="margin:0">용기당 수량 원래대로 되돌리기</h3>${packWarn(ca,"되돌리기")}
     <p style="margin:0">짜투리 카드 <b>출력까지 마쳤는지</b> 확인해 주세요. 현대차 <b>납입품목정보관리</b>의 용기당 수량을 다음처럼 되돌립니다.</p>
     <table class="mini" style="margin:0"><thead><tr><th>품번</th><th>ALC</th><th class="num">지금</th><th class="num">되돌릴 값</th></tr></thead><tbody>${back.map(([pn,o])=>`<tr><td><b>${esc(pn)}</b></td><td>${esc(o.alc||"")}</td><td class="num">${o.set}</td><td class="num"><b style="font-size:16px">${back0(o)}</b></td></tr>`).join("")}</tbody></table>
     ${packChk(ca,"되돌리기")}
     ${fill.length?`<p style="margin:0;color:var(--neg)"><b>⚠ 현대차에서 [생성] 전인 짜투리 카드</b>: ${fill.map(cardNm).map(esc).join(", ")} → 생성·출력 먼저</p>`:""}
     ${left.length?`<p style="margin:0;color:var(--neg)"><b>⚠ 아직 발행 안 한 짜투리 카드</b>: ${left.map(cardNm).map(esc).join(", ")} → 되돌리면 나중에 다시 바꿔야 합니다</p>`:""}
-    <p class="note" style="margin:0">체크를 끄면 현대차에서 직접 되돌리고 저장한 뒤 [진행]을 누르세요.</p>`,"진행",560);
+    <p class="note" style="margin:0">체크를 끄면 현대차에서 직접 되돌리고 저장한 뒤 [직접 되돌렸음]을 누르세요.</p>`,packYes(ca.ok,"되돌리기"),560);
   if(!ok) return; const auto=!!window.__packAuto; let res=null;
   if(auto){ const plant=(()=>{ const c=L.find(c=>(c.odd||[]).some(o=>od[o.pn])); return c?cardPlant(c.d):"3공장"; })();
     res=await packAuto(back.map(([pn,o])=>({pn,value:back0(o),expect:o.set})),PACK_PLANT[plant]||plant,"되돌리기"); }
@@ -3588,7 +3590,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   okPn.forEach(pn=>delete od2[pn]); oddSave(od2);
   if(okPn.size) actLog("납품카드 짜투리 되돌림",back.filter(([pn])=>okPn.has(pn)).map(([pn,o])=>`${o.alc||pn} ${o.set}→${back0(o)}`).join(", ")+(auto?" · 확장 자동":""));
   render();
-  if(auto&&!(res&&res.ok)){ await dialogBox(`<h3 style="margin:0;color:var(--neg)">확장이 다 되돌리지 못했습니다</h3>${packResHTML(res)}<p style="margin:0">현대차 납입품목정보관리에서 값을 확인해 주세요. 못 되돌린 품번은 직접 되돌리고 저장한 뒤, [원래대로 되돌리기]를 다시 눌러 <b>체크를 끄고 [진행]</b>을 누르세요.</p>`,"확인",600); return; }
+  if(auto&&!(res&&res.ok)){ await dialogBox(`<h3 style="margin:0;color:var(--neg)">확장이 다 되돌리지 못했습니다</h3>${packResHTML(res)}<p style="margin:0">현대차 납입품목정보관리에서 값을 확인해 주세요. 못 되돌린 품번은 직접 되돌리고 저장한 뒤, [원래대로 되돌리기]를 다시 눌러 <b>체크를 끄고 [직접 되돌렸음]</b>을 누르세요.</p>`,"확인",600); return; }
   if(auto) await dialogBox(`<h3 style="margin:0">현대차 용기당수량을 되돌렸습니다</h3>${packResHTML(res)}<p style="margin:0">정상 카드 발행이 다시 열렸습니다.</p>`,"확인",520);
   else toast("되돌림 확인했습니다 · 정상 카드 발행이 다시 열렸습니다",6000); });
 /* =====================================================================
@@ -4826,7 +4828,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-11d";
+const APP_VER="2026-12-11e";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
