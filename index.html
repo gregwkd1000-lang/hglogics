@@ -3405,18 +3405,26 @@ function cardHM(t){ const m=String(t||"").match(/(\d{1,2})\s*(?:시|:)\s*(\d{1,2
 const p2=n=>String(n).padStart(2,"0");
 const cardYMD=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
 // 배차표 → 카드 목록 (명일 1차는 다음 날 배차의 1차로 발행되므로 제외)
+/* (12/11) 품번별 공장: 관리자 납품계획의 '공장' 열 (예: 강호 Y13 36600-2BEF1 = 3공장). 한 배차에 공장이 섞이면 공장별로 카드를 나눔
+   — 고객사 하나에 공장 하나만 정해 1공장 카드에 3공장 품번이 들어가 현대차 확장이 멈추던 문제 */
+function cardItemPlant(d,r,A){ const m=A&&A.manual&&r.alc&&A.manual[r.alc]; return m&&Number(m.plant)>0?`${Number(m.plant)}공장`:""; }
 function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out; const st=cardLoad(P.date);
-  P.dests.forEach(d=>{ const rule=destRuleOf(d); const plant=cardPlant(d); const ok=/^[1235]공장$/.test(plant); const lead=Number(rule.cardLeadMin)||150;
-    d.trips.forEach((t,ti)=>{ if(t.next) return; const items=d.rows.filter(r=>Number(r.qty[ti])>0).map(r=>({itemNo:String(r.pn||"").trim(),qty:Number(r.qty[ti])})); if(!items.length) return;
-      const odd=rule.cardOddSet?d.rows.filter(r=>Number(r.qty[ti])>0&&Number(r.unit)>0&&Number(r.qty[ti])%Number(r.unit)!==0).map(r=>({pn:String(r.pn||"").trim(),alc:r.alc||"",unit:Number(r.unit),r:Number(r.qty[ti])%Number(r.unit),mixed:Number(r.qty[ti])>Number(r.unit)})):[];
-      const id=`${dayKey(P.date)}|${d.key}|${ti}`; const hm=cardHM(t.time); const errs=[];
+  P.dests.forEach(d=>{ const rule=destRuleOf(d); const plant0=cardPlant(d); const lead=Number(rule.cardLeadMin)||150;
+    const A=Object.values(S.alc||{}).filter(x=>x&&x.destKey===d.key&&x.manual).sort((a,b)=>b.date-a.date)[0];
+    d.trips.forEach((t,ti)=>{ if(t.next) return; const rowsT=d.rows.filter(r=>Number(r.qty[ti])>0); if(!rowsT.length) return;
+      const grp={}; rowsT.forEach(r=>{ const pl=(!rule.hmcPlant&&cardItemPlant(d,r,A))||plant0; (grp[pl]=grp[pl]||[]).push(r); });
+      const keys=Object.keys(grp).sort((a,b)=>(a===plant0?-1:b===plant0?1:a.localeCompare(b)));
+      keys.forEach(plant=>{ const rows=grp[plant]; const ok=/^[1235]공장$/.test(plant);
+      const items=rows.map(r=>({itemNo:String(r.pn||"").trim(),qty:Number(r.qty[ti])}));
+      const odd=rule.cardOddSet?rows.filter(r=>Number(r.unit)>0&&Number(r.qty[ti])%Number(r.unit)!==0).map(r=>({pn:String(r.pn||"").trim(),alc:r.alc||"",unit:Number(r.unit),r:Number(r.qty[ti])%Number(r.unit),mixed:Number(r.qty[ti])>Number(r.unit)})):[];
+      const id=`${dayKey(P.date)}|${d.key}|${ti}${plant===keys[0]?"":"|"+plant}`; const hm=cardHM(t.time); const errs=[];
       let arr=null, dep=null; if(hm){ arr=new Date(P.date.getFullYear(),P.date.getMonth(),P.date.getDate(),hm.h,hm.mi); dep=new Date(+arr-lead*60000); } else errs.push(`도착 시각 "${t.time||""}"을 읽을 수 없음`);
       items.forEach(it=>{ if(!/^[0-9A-Z]{5}-[0-9A-Z]{5}$/.test(it.itemNo)) errs.push(`품번 "${it.itemNo}" 형식 확인`); if(!(it.qty>0)||!Number.isInteger(it.qty)) errs.push(`${it.itemNo} 수량 ${it.qty}`); });
       if(!ok) errs.push(`공장 "${plant||"없음"}" — 1·2·3·5공장만 발행`);
       const card={id,factory:plant,depDate:dep?cardYMD(dep):"",depTime:dep?`${p2(dep.getHours())}:${p2(dep.getMinutes())}`:"",arrDate:arr?cardYMD(arr):"",arrTime:arr?`${p2(arr.getHours())}:${p2(arr.getMinutes())}`:"",items};
       const sig=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,items]);
       const s0=st[id]||{}; const status=s0.status||"none"; const changed=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
-      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,odd}); }); });
+      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,odd,split:keys.length>1}); }); }); });
   return out; }
 /* (12/10) 짜투리 카드: 납입품목정보관리 용기당 수량을 바꾼 채 안 되돌린 품번 (공유 상태 dispatch.cardOdd = {품번:{set,unit,alc,by,at}}) */
 const ODD_KEY="dispatch.cardOdd";
@@ -3440,7 +3448,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
   const od=oddLoad(); const odK=Object.keys(od); const why=c=>cardOpen(c)?oddWhy(c,od):"";
   const blocked=c=>c.status==="created"||c.status==="filled"||c.status==="sending"||!c.eligible||!!why(c);
   const rows=L.map(c=>`<tr style="box-shadow:inset 5px 0 0 ${cardColor(c.d)};${c.changed?"background:var(--warn-soft)":`background:color-mix(in srgb,${cardColor(c.d)} 7%,transparent)`}"><td style="padding-left:12px">${edit?`<input type="checkbox" data-cardsel="${esc(c.card.id)}" ${S.cardSel.has(c.card.id)&&!blocked(c)?"checked":""} ${blocked(c)||busy?"disabled":""} aria-label="${esc(c.card.id)} 선택">`:""}</td>
-    <td style="white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${nm(c.d)}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory||"-")}</td><td style="white-space:nowrap">${esc(c.card.depDate.slice(5))} ${esc(c.card.depTime)} → ${esc(c.card.arrDate.slice(5))} ${esc(c.card.arrTime)}</td>
+    <td style="white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${nm(c.d)}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory||"-")}${c.split?` <span class="note" title="이 배차에 공장이 다른 품번이 섞여 있어 관리자 납품계획 '공장' 열대로 카드를 나눴습니다">공장별 카드</span>`:""}</td><td style="white-space:nowrap">${esc(c.card.depDate.slice(5))} ${esc(c.card.depTime)} → ${esc(c.card.arrDate.slice(5))} ${esc(c.card.arrTime)}</td>
     <td>${c.card.items.map(it=>{ const o=(c.odd||[]).find(x=>x.pn===it.itemNo); return `${esc(it.itemNo)} <b>${fmtN(it.qty)}</b>${o?` <span class="pill warn" title="용기 하나를 못 채움 → 납입품목정보관리 용기당 수량을 ${o.r}로 바꾼 뒤 이 카드 발행">짜투리 · 용기당 ${o.r}</span>${o.mixed?` <span class="note" style="color:var(--neg)">정상 용기와 섞임 — 확인</span>`:""}`:""}`; }).join("<br>")}</td>
     <td>${pill(c)}${c.status==="filled"?`<div class="note" style="margin:2px 0 0;color:var(--warn)">현대차 화면에서 [생성]을 눌러주세요</div>`:""}${c.status==="error"&&c.msg?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.msg)}</div>`:""}
       ${c.changed?`<div class="note" style="margin:2px 0 0;color:var(--neg)">배차가 바뀜 → 현대차에서 생성취소 후 재발행 필요</div>`:""}${c.errs.length&&c.eligible?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.errs.join(" · "))}</div>`:""}${!c.eligible?`<div class="note" style="margin:2px 0 0">발행 대상 아님 (${esc(c.card.factory||"공장 없음")})</div>`:""}${why(c)?`<div class="note" style="margin:2px 0 0;color:var(--neg)">⛔ ${esc(why(c))}</div>`:""}
@@ -3565,7 +3573,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     ${packChk(ca,"바꾸기")}
     <p class="note" style="margin:0">체크하면 확장이 바꾸고 저장까지 합니다. 체크를 끄면 현대차에서 직접 바꾸고 저장한 뒤 [직접 바꿨음]을 누르세요. 끝나면 모든 PC에 "바뀌어 있음"이 표시되고 짜투리 카드 ${g.cards.length}장이 선택됩니다 → [납품카드 발행]</p>`,packYes(ca.ok,"바꾸기"),620);
   if(!ok) return; const auto=!!window.__packAuto; let res=null;
-  if(auto){ res=await packAuto(g.set.map(o=>({pn:o.pn,value:o.r,expect:cur(o)})),PACK_PLANT[cardPlant(g.cards[0].d)]||cardPlant(g.cards[0].d),"바꾸기"); }
+  if(auto){ res=await packAuto(g.set.map(o=>({pn:o.pn,value:o.r,expect:cur(o)})),PACK_PLANT[g.cards[0].card.factory||cardPlant(g.cards[0].d)]||g.cards[0].card.factory||cardPlant(g.cards[0].d),"바꾸기"); }
   const od2=oddLoad(); const done=o=>!auto||(res&&res.items||[]).some(x=>x.pn===o.pn&&x.ok);
   g.set.filter(done).forEach(o=>{ const x=auto?(res.items||[]).find(y=>y.pn===o.pn):null; const orig=od2[o.pn]&&od2[o.pn].orig!=null?od2[o.pn].orig:(x&&x.from!=null&&x.from!==""&&!x.same?Number(x.from):cur(o));
     od2[o.pn]={set:o.r,unit:o.unit,orig,alc:o.alc,by:AUTH.me?AUTH.me.name:"",at:Date.now(),auto}; });
@@ -3587,7 +3595,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     ${left.length?`<p style="margin:0;color:var(--neg)"><b>⚠ 아직 발행 안 한 짜투리 카드</b>: ${left.map(cardNm).map(esc).join(", ")} → 되돌리면 나중에 다시 바꿔야 합니다</p>`:""}
     <p class="note" style="margin:0">체크를 끄면 현대차에서 직접 되돌리고 저장한 뒤 [직접 되돌렸음]을 누르세요.</p>`,packYes(ca.ok,"되돌리기"),560);
   if(!ok) return; const auto=!!window.__packAuto; let res=null;
-  if(auto){ const plant=(()=>{ const c=L.find(c=>(c.odd||[]).some(o=>od[o.pn])); return c?cardPlant(c.d):"3공장"; })();
+  if(auto){ const plant=(()=>{ const c=L.find(c=>(c.odd||[]).some(o=>od[o.pn])); return c?(c.card.factory||cardPlant(c.d)):"3공장"; })();
     res=await packAuto(back.map(([pn,o])=>({pn,value:back0(o),expect:o.set})),PACK_PLANT[plant]||plant,"되돌리기"); }
   const od2=oddLoad(); const okPn=new Set(auto?((res&&res.items)||[]).filter(x=>x.ok).map(x=>x.pn):back.map(([pn])=>pn));
   okPn.forEach(pn=>delete od2[pn]); oddSave(od2);
@@ -4831,7 +4839,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-11m";
+const APP_VER="2026-12-11n";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
