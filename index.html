@@ -4757,15 +4757,15 @@ async function openActLog(){ if(!can("members")) return; const h=document.getEle
   if(R.err){ h.innerHTML=shell(R.err==="action"?`<div class="note" style="line-height:1.6"><b style="color:#D93025">공유 서버(구글 Apps Script)를 새 코드로 바꿔야 이력이 기록·조회됩니다.</b><br>
       Apps Script 편집기 → 코드 전체를 새 <b>Code.gs</b>로 바꿔 붙여 넣기 → 저장 → <b>배포 → 배포 관리 → 연필(수정) → 버전: 새 버전 → 배포</b>.<br>그 전까지 누른 기록은 각 PC에 모아 두었다가 새 코드가 되면 서버로 보냅니다.</div>`:`<p class="note">이력을 불러오지 못했습니다: ${esc(srvMsg({error:R.err}))}</p>`); setHeadWire(h); return; }
   const rows=R.rows||[]; const names=[...new Set(rows.map(r=>r.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko"));
-  const st={name:"",kind:"",days:"7"}; const wd=d=>"일월화수목금토"[d.getDay()]; const p2=n=>String(n).padStart(2,"0");
-  const body=()=>{ const since=st.days?Date.now()-Number(st.days)*864e5:0; const ks=st.kind?(ACT_KINDS.find(k=>k[0]===st.kind)||[,[]])[1]:null;
+  const st={name:"",kind:"",days:"0"}; const wd=d=>"일월화수목금토"[d.getDay()]; const p2=n=>String(n).padStart(2,"0");
+  const body=()=>{ const since=st.days==="0"?new Date(new Date().setHours(0,0,0,0)).getTime():st.days?Date.now()-Number(st.days)*864e5:0; const ks=st.kind?(ACT_KINDS.find(k=>k[0]===st.kind)||[,[]])[1]:null;
     const L=rows.filter(r=>(!st.name||r.name===st.name)&&(!since||r.at>=since)&&(!ks||ks.includes(r.kind))); let last="", tr="";
     L.forEach(r=>{ const d=new Date(r.at); const dk=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} (${wd(d)})`;
       if(dk!==last){ last=dk; tr+=`<tr class="day"><td colspan="6">${dk}</td></tr>`; }
       tr+=`<tr><td>${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}</td><td><b>${esc(r.name||"")}</b></td><td>${esc(ROLE_KO[r.role]||r.role||"")}</td><td><b>${esc(r.kind||"")}</b></td><td style="white-space:normal;min-width:220px">${esc(r.what||"")}</td><td class="dev">${esc(r.device||"")}</td></tr>`; });
     return `<div class="llbar"><select id="alName" aria-label="이름"><option value="">이름 전체</option>${names.map(n=>`<option ${st.name===n?"selected":""}>${esc(n)}</option>`).join("")}</select>
       <select id="alKind" aria-label="구분"><option value="">구분 전체</option>${ACT_KINDS.map(([k])=>`<option ${st.kind===k?"selected":""}>${esc(k)}</option>`).join("")}</select>
-      <select id="alDays" aria-label="기간"><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option></select>
+      <select id="alDays" aria-label="기간"><option value="0" ${st.days==="0"?"selected":""}>오늘</option><option value="1" ${st.days==="1"?"selected":""}>오늘·어제</option><option value="7" ${st.days==="7"?"selected":""}>최근 7일</option><option value="30" ${st.days==="30"?"selected":""}>최근 30일</option></select>
       <span class="note">${L.length}건${R.total&&R.total>rows.length?` (최근 ${rows.length}건만 불러옴 · 전체 ${R.total}건)`:""}</span><span class="spacer"></span><button class="btn sm" id="alRe">새로고침</button></div>
       <div class="llwrap">${L.length?`<table class="lltab"><thead><tr><th>시각</th><th>이름</th><th>권한</th><th>한 일</th><th>내용</th><th>기기 · 브라우저</th></tr></thead><tbody>${tr}</tbody></table>`:`<p class="note" style="padding:10px">기록이 없습니다. (12/9 이 기능을 넣은 뒤부터 기록됩니다)</p>`}</div>
       <p class="note" style="margin:6px 0 0"><b>최근 30일만 보관</b> (그 전 기록은 서버에서 자동으로 지움) · 기록하는 것: 탭 이동 · 납품카드 발행 · 출고 확정(취소) · 변경 이력 조회 · 관리자 배차와 비교 · 프로그램/관리자 배차로 보기 · 납품계획 양식으로 보기 · 엑셀 업로드 · 엑셀 받기${R.local?" · <span class=\"warnc\">공유 서버를 안 써서 이 브라우저 기록만 보입니다</span>":""}</p>`; };
@@ -4839,7 +4839,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-11n";
+const APP_VER="2026-12-11o";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
