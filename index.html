@@ -517,8 +517,24 @@ const DB = {
   put(rec){ return new Promise((res)=>{ if(!DB.db) return res(false); try{ const r=DB.tx("readwrite").put(rec); r.onsuccess=()=>res(true); r.onerror=()=>res(false);}catch(e){res(false)} }); },
   get(id){ return new Promise((res)=>{ if(!DB.db) return res(null); try{ const r=DB.tx("readonly").get(id); r.onsuccess=()=>res(r.result||null); r.onerror=()=>res(null);}catch(e){res(null)} }); },
   all(){ return new Promise((res)=>{ if(!DB.db) return res([]); try{ const r=DB.tx("readonly").getAll(); r.onsuccess=()=>res(r.result||[]); r.onerror=()=>res([]);}catch(e){res([])} }); },
-  del(id){ return new Promise((res)=>{ if(!DB.db) return res(false); try{ const r=DB.tx("readwrite").delete(id); r.onsuccess=()=>res(true); r.onerror=()=>res(false);}catch(e){res(false)} }); }
+  del(id){ return new Promise((res)=>{ if(!DB.db) return res(false); try{ const r=DB.tx("readwrite").delete(id); r.onsuccess=()=>res(true); r.onerror=()=>res(false);}catch(e){res(false)} }); },
+  keys(){ return new Promise((res)=>{ if(!DB.db) return res([]); try{ const r=DB.tx("readonly").getAllKeys(); r.onsuccess=()=>res((r.result||[]).map(String)); r.onerror=()=>res([]);}catch(e){res([])} }); }
 };
+/* (12/13 속도) 열 때·1분 확인 때 최근 것만 읽음. 배차 계산이 과거를 가장 길게 보는 게 14일(관리자 습관)이라
+   납품계획은 가장 최근 납품계획 날짜부터 21일, 재고 파일은 최신 1개, 오차 내역은 최신부터 21일 → 계산 결과(일치율)는 전부 읽을 때와 같음.
+   서버 목록·상태는 최근 35일. 업로드 이력은 최근 7일 → [이전 파일도 보기]로 서버 전체 목록. 이 PC 사본은 90일 지나면 지움(필요하면 다시 받음) */
+const RECENT={days:35,alcDays:21,histDays:7,keepDays:90};
+function recentArgs(){ if(typeof SRV!=="undefined"&&SRV.full) return {}; const t=Date.now()-RECENT.days*864e5; const d=new Date(t); return {since:t,sinceDay:d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()}; }
+function stWin(k,at,j){ if(!j||!j.since) return true; k=String(k); if(k.startsWith("dispatch.editlog.")) return false; const m=k.match(/\.(\d{8})$/); if(m) return +m[1]>=(+j.sinceDay||0); if(k.startsWith("dispatch.sheetEdits.")) return (+at||0)>=j.since; return true; }
+const upT=id=>parseInt(String(id),10)||0;   // 업로드 id 앞부분 = 올린 시각(ms)
+const fileDate=f=>{ const ms=[...String(f.name||"").matchAll(/(20\d{2})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/g)]; const m=ms[ms.length-1]; if(m) return +(m[1]+m[2]+m[3]); if(!f.at) return 0; const d=new Date(f.at); return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate(); };
+function fileWindow(list){ const W=new Set(); if(typeof SRV!=="undefined"&&SRV.full){ list.forEach(f=>W.add(String(f.id))); return W; }
+  const by=(a,b)=>(b.at||0)-(a.at||0);
+  const st=list.filter(f=>f.kind!=="alc"&&f.kind!=="diff").sort(by)[0]; if(st) W.add(String(st.id));
+  const df=list.filter(f=>f.kind==="diff").sort(by); if(df[0]){ const c=df[0].at-RECENT.alcDays*864e5; df.forEach(f=>{ if((f.at||0)>=c) W.add(String(f.id)); }); }
+  const al=list.filter(f=>f.kind==="alc"); const top=al.reduce((m,f)=>Math.max(m,fileDate(f)),0);
+  if(top){ const t=new Date(Math.floor(top/10000),Math.floor(top/100)%100-1,top%100); t.setDate(t.getDate()-RECENT.alcDays); const cut=t.getFullYear()*10000+(t.getMonth()+1)*100+t.getDate(); al.forEach(f=>{ if(fileDate(f)>=cut) W.add(String(f.id)); }); }
+  return W; }
 /* (12/8 속도) 납품계획(ALC) 엑셀 분석 결과를 이 PC에 저장 → 다음부터는 엑셀을 다시 읽지 않음
    (분석 코드가 바뀌면 저장본을 버리고 다시 읽음) */
 const ALCC={db:null,ver:"",
@@ -527,7 +543,10 @@ const ALCC={db:null,ver:"",
   all(){ return new Promise(res=>{ if(!ALCC.db) return res(new Map()); try{ const r=ALCC.db.transaction("p","readonly").objectStore("p").getAll(); r.onsuccess=()=>res(new Map((r.result||[]).map(x=>[String(x.id),x]))); r.onerror=()=>res(new Map()); }catch(e){ res(new Map()); } }); },
   putMany(L){ return new Promise(res=>{ if(!ALCC.db||!L.length) return res(false); try{ const tx=ALCC.db.transaction("p","readwrite"); const st=tx.objectStore("p");
       L.forEach(([id,a])=>{ try{ st.put({id:String(id),v:ALCC.ver,a}); }catch(e){} }); tx.oncomplete=()=>res(true); tx.onerror=tx.onabort=()=>res(false); }catch(e){ res(false); } }); },
-  del(id){ if(!ALCC.db) return; try{ ALCC.db.transaction("p","readwrite").objectStore("p").delete(String(id)); }catch(e){} } };
+  del(id){ if(!ALCC.db) return; try{ ALCC.db.transaction("p","readwrite").objectStore("p").delete(String(id)); }catch(e){} },
+  getMany(ids){ return new Promise(res=>{ const m=new Map(); if(!ALCC.db||!ids.length) return res(m); try{ const st=ALCC.db.transaction("p","readonly").objectStore("p"); let n=ids.length;
+      ids.forEach(id=>{ const r=st.get(String(id)); r.onsuccess=()=>{ if(r.result) m.set(String(id),r.result); if(--n===0) res(m); }; r.onerror=()=>{ if(--n===0) res(m); }; }); }catch(e){ res(m); } }); },
+  keys(){ return new Promise(res=>{ if(!ALCC.db) return res([]); try{ const r=ALCC.db.transaction("p","readonly").objectStore("p").getAllKeys(); r.onsuccess=()=>res((r.result||[]).map(String)); r.onerror=()=>res([]); }catch(e){ res([]); } }); } };
 const LS = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
 /* ---------- 공유 서버 (깃허브 웹사이트용 · config.js 의 DISPATCH_API 가 있으면 켜짐) ----------
    회원·올린 엑셀·배차 규칙·수정한 배차·고친 이유를 구글 Apps Script 서버에 저장해 모두가 같은 화면을 봄.
@@ -590,34 +609,28 @@ async function upqRun(){ if(UPQ.run||!USE_API) return; UPQ.run=true; let fail=0;
       await new Promise(r=>setTimeout(r,2000*fail)); } }
   finally{ UPQ.run=false; if(!UPQ.ids.size) upqChip(); } }
 window.addEventListener("beforeunload",e=>{ if(USE_API&&UPQ.ids.size){ e.preventDefault(); e.returnValue=""; } });
-if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(DB);
+if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(DB), _get=DB.get.bind(DB), _keys=DB.keys.bind(DB);
   DB.put=async rec=>{ const ok=await _put(rec); if(!srvCanWrite()) return false;
     UPQ.ids.add(String(rec.id)); upqSave(); upqChip(); setTimeout(upqRun,0); return ok; };
   DB.del=async id=>{ if(!canDelUp()) return false; await _del(id); const was=UPQ.ids.delete(String(id)); if(was){ upqSave(); upqChip(); } if(!srvCanWrite()) return false;
     try{ const j=await api("delFile",{id}); api("delStates",{prefix:`dispatch.plan.${id}.`}).catch(()=>{}); return !!j.ok; }catch(e){ srvFail(e); return false; } };
-  DB.all=async()=>{ const local=await _all(); let list;
-    try{ const lp=SRV.listP; SRV.listP=null; const j=await (lp||api("listFiles",{})); if(!j.ok) return local; list=j.files; }catch(e){ console.error(e); SRV.online=false; return local; }
-    const have=new Map(local.map(u=>[String(u.id),u])); const out=[];
-    // (12/6) 계산에 쓰는 파일만 먼저 받음: 생산계획(ALC)·재고 오차 내역 전부 + 지금 쓰는 재고 파일 1개.
-    //        지난 재고 파일은 이력에서 [불러오기]·[받기]를 누를 때 그 파일만 받음 (목록에는 그대로 보임)
-    const isStock=f=>f.kind!=="alc"&&f.kind!=="diff";
-    const stocks=list.filter(isStock).sort((a,b)=>(b.at||0)-(a.at||0)); const want=LS.get("dispatch.active");
-    const useStock=stocks[0];   // (12/9) 항상 가장 최근에 올린 재고 파일 (예전엔 이 PC가 마지막에 본 파일을 기억해서, 다른 PC가 올린 새 재고 파일 대신 옛 파일로 열림)
-    // (12/9) 처음 열 때는 최근 납품계획(ALC) 2개 날짜(어제·오늘) + 최신 재고 파일 + 최신 재고 오차 내역만 받음. 그전 파일은 업로드 이력 [그전 파일 전부 불러오기]
-    const fDate=f=>{ const ms=[...String(f.name||"").matchAll(/(20\d{2})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/g)]; const m=ms[ms.length-1]; return m?+(m[1]+m[2]+m[3]):(f.at?dayKey(new Date(f.at)):0); };
-    const alcDays=[...new Set(list.filter(f=>f.kind==="alc").map(fDate))].sort((a,b)=>b-a).slice(0,2);
-    const newDiff=list.filter(f=>f.kind==="diff").sort((a,b)=>(b.at||0)-(a.at||0))[0];
-    const recent=f=>f===useStock||f===newDiff||(f.kind==="alc"&&alcDays.includes(fDate(f)));
-    const need=list.filter(f=>!have.has(String(f.id))&&recent(f)).sort((a,b)=>(b.at||0)-(a.at||0));   // 최근 파일부터
+  DB.all=async()=>{ let list, j;
+    try{ const lp=SRV.listP; SRV.listP=null; j=await (lp||api("listFiles",recentArgs())); if(!j.ok) return _all(); list=j.files; }catch(e){ console.error(e); SRV.online=false; return _all(); }
+    SRV.listSince=j.since||0;   // 0이면 서버가 전체 목록을 줌 (옛 Code.gs 또는 전체 보기)
+    const keys=new Set(await _keys()); const W=fileWindow(list); UPQ.ids.forEach(id=>W.add(String(id)));
+    const have=new Map(); for(const id of W){ if(keys.has(id)){ const u=await _get(id); if(u&&u.buf) have.set(id,u); } }   // 최근 파일만 이 PC 사본에서 읽음
+    const need=list.filter(f=>W.has(String(f.id))&&!have.has(String(f.id))).sort((a,b)=>(b.at||0)-(a.at||0));   // 이 PC에 없는 최근 파일만 서버에서 받음
     let done=0, bad=0; const prog=()=>{ if(typeof toast==="function") toast(`공유된 엑셀 받는 중 ${done}/${need.length}${bad?` · 실패 ${bad}`:""} (처음 한 번만 · 다음부터는 이 PC에 저장된 사본으로 바로 열림)`,60000); };
     if(need.length) prog();
     let k=0; const worker=async()=>{ while(k<need.length){ const f=need[k++]; let got=false;
         for(let t=0;t<2&&!got;t++){ try{ const g=await api("getFile",{id:f.id}); if(g.ok){ const rec={id:String(f.id),name:f.name,size:f.size,at:f.at,kind:f.kind,by:f.by||"",buf:b64ToBuf(g.b64)}; await _put(rec); have.set(rec.id,rec); got=true; } else break; }catch(e){ console.error(e); } }
         if(got) done++; else bad++; prog(); } };
     await Promise.all(Array.from({length:Math.min(8,need.length)},worker));
-    const ids=new Set(list.map(f=>String(f.id)));
-    for(const u of local) if(!ids.has(String(u.id))){ if(UPQ.ids.has(String(u.id))) out.push(u); else await _del(u.id); }   // 아직 서버에 못 올린 내 파일은 지우지 않음
-    list.forEach(f=>{ const u=have.get(String(f.id)); if(u&&f.by) u.by=f.by; if(u&&u.buf) out.push(u); else out.push({id:String(f.id),name:f.name,size:f.size,at:f.at,kind:f.kind,by:f.by||"",buf:null,lazy:true}); });
+    const ids=new Set(list.map(f=>String(f.id))); const cut=Date.now()-RECENT.keepDays*864e5;
+    for(const id of keys){ if(UPQ.ids.has(id)||W.has(id)) continue;
+      if((!SRV.listSince&&!ids.has(id))||(upT(id)&&upT(id)<cut)) await _del(id); }   // 서버에서 지운 파일(전체 목록일 때) · 90일 지난 사본 정리
+    const out=[]; UPQ.ids.forEach(id=>{ if(!ids.has(id)&&have.has(id)) out.push(Object.assign(have.get(id),{win:true})); });   // 아직 서버에 못 올린 내 파일
+    list.forEach(f=>{ const id=String(f.id), u=have.get(id); if(u){ if(f.by) u.by=f.by; u.win=true; out.push(u); } else out.push({id,name:f.name,size:f.size,at:f.at,kind:f.kind,by:f.by||"",buf:null,lazy:true,win:W.has(id)}); });
     if(UPQ.ids.size) setTimeout(upqRun,0);
     return out; };
   DB.fetchOne=async u=>{ const g=await api("getFile",{id:u.id}); if(!g||!g.ok) throw new Error((g&&g.error)||"getFile");
@@ -631,9 +644,11 @@ async function ensureBuf(list,what){ const miss=list.filter(u=>u&&!u.buf); if(!m
   await Promise.all(Array.from({length:Math.min(6,miss.length)},worker));
   document.getElementById("toastHost").innerHTML=""; if(bad){ toast(`${bad}개 파일을 받지 못했습니다. 인터넷 확인 후 다시 눌러 주세요`,5000); return false; } return true; }
 /* 서버의 규칙·배차 수정본·고친 이유를 이 브라우저 사본으로 받음. 규칙이 바뀌었으면 true */
-async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor","dispatch.mwhy.","dispatch.cardOdd","dispatch.cards."]}); if(!j.ok) throw new Error(j.error);
+const PULL_PFX=["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor","dispatch.mwhy.","dispatch.cardOdd","dispatch.cards."];
+const pullKey=k=>PULL_PFX.some(p=>String(k).startsWith(p));   // (12/13) 1분 확인은 이 프로그램이 받아 쓰는 키만 비교 (dispatch.masters 등 때문에 매분 다시 받던 것 막음)
+async function srvPullStates(){ const j=await api("getStates",{prefixes:PULL_PFX,...recentArgs()}); if(!j.ok) throw new Error(j.error);
   const st=j.states||{}; let rulesChanged=false, edits=false;
-  Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]).forEach(k=>localStorage.removeItem(k));
+  Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]&&stWin(k,0,j)).forEach(k=>localStorage.removeItem(k));   // (12/13) 최근 35일 밖 저장본은 서버가 안 보내므로 지우지 않음
   Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return;
     if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor"||k==="dispatch.cardOdd"||k.startsWith("dispatch.mwhy.")) LS.set(k,v);
     else if(k.startsWith("dispatch.cards.")) cardMerge(k,v); });
@@ -1763,9 +1778,11 @@ function layoutSticky(gw,fz){
 /* ---------- 업로드 이력 ---------- */
 // 같은 분(分)에 올린 파일끼리 묶어서 보여 주고, 묶음째 · 골라서 삭제
 const minuteKey=t=>{ const d=new Date(t); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`; };
+/* (12/13) 평소엔 최근 7일만 보임 → 맨 아래 [이전 파일도 보기]를 누르면 서버(구글 드라이브) 전체 목록을 받아 다 보임 */
+function histList(){ if(!USE_API||S.histAll) return S.uploads; const c=Date.now()-RECENT.histDays*864e5; return S.uploads.filter(u=>(u.at||0)>=c||(S.active&&u.id===S.active.id)||UPQ.ids.has(String(u.id))); }
 function renderHist(m){
-  const delOk=canDelUp();
-  const groups=[]; S.uploads.forEach(u=>{ const k=minuteKey(u.at); let g=groups.find(x=>x.k===k); if(!g){ g={k,at:u.at,list:[]}; groups.push(g); } g.list.push(u); });
+  const delOk=canDelUp(); const HL=histList();
+  const groups=[]; HL.forEach(u=>{ const k=minuteKey(u.at); let g=groups.find(x=>x.k===k); if(!g){ g={k,at:u.at,list:[]}; groups.push(g); } g.list.push(u); });
   S.histSel=S.histSel||new Set(); [...S.histSel].forEach(id=>{ if(!S.uploads.some(u=>u.id===id)) S.histSel.delete(id); });
   const row=u=>`<div class="hrow ${S.active&&u.id===S.active.id?"active":""} ${S.histSel.has(u.id)?"sel":""}" data-hrow="${u.id}"><input type="checkbox" class="hsel" data-hsel="${u.id}" ${S.histSel.has(u.id)?"checked":""} aria-label="${esc(u.name)} 선택">
       <span class="nm" data-hpick="${u.id}" title="${esc(u.name)} · 눌러서 선택">${esc(u.name)}</span><span class="tm">${new Date(u.at).toLocaleString("ko-KR")}</span><span class="who-up" title="올린 사람">${u.by?`👤 ${esc(u.by)}`:"👤 (기록 없음)"}</span><span class="tm">${fmtN(u.size/1024)} KB</span>
@@ -1773,16 +1790,17 @@ function renderHist(m){
       ${u.kind==="alc"||u.kind==="diff"?"":(S.active&&u.id===S.active.id?`<span class="pill good">사용 중</span>`:`<button class="btn sm" data-load="${u.id}">불러오기</button>`)}
       ${u.lazy&&!u.buf?`<span class="pill" title="아직 이 PC에 받지 않은 파일 (위 [그전 파일 전부 불러오기])">서버에만</span>`:""}<button class="btn sm ghost" data-hdl="${u.id}" title="올린 엑셀 원본 그대로 내 PC에 저장">받기</button>${delOk?`<button class="btn sm ghost danger" data-del="${u.id}">삭제</button>`:""}</div>`;
   m.innerHTML=`<div class="wrap dash"><section class="sec"><h3>업로드 이력 <small>${USE_API?"서버에 저장되어 모두가 함께 보는 엑셀 파일":"이 브라우저에 저장된 엑셀 파일"} · 같은 시각(분)에 올린 파일끼리 묶음</small></h3>
-  ${(()=>{ const lz=S.uploads.filter(u=>u.lazy&&!u.buf); return lz.length?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><button class="btn sm primary" data-loadall>그전 파일 전부 불러오기 (${lz.length}개)</button><span class="note">처음 열 때는 어제·오늘 납품계획과 최신 재고·오차 파일만 받습니다. 나머지는 서버에만 있고, 누르면 이 PC에 받아 둡니다 (다음부터는 바로 열림)</span></div>`:""; })()}
-  ${S.uploads.length?`<div class="histbar" id="histBar"><span class="hcnt" id="hCnt">${S.histSel.size}개 선택됨</span>
-      <button class="btn sm" data-hall>${S.uploads.every(u=>S.histSel.has(u.id))?"전체 해제":"전체 선택"}</button>
+  ${(()=>{ const lz=HL.filter(u=>u.lazy&&!u.buf); return lz.length&&(S.histAll||!USE_API)?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><button class="btn sm primary" data-loadall>그전 파일 전부 불러오기 (${lz.length}개)</button><span class="note">평소에는 최근 3주 납품계획과 최신 재고·오차 파일만 읽습니다. 지난 날짜 배차를 다시 보려면 눌러서 이 PC에 받아 두세요 (이번 창에서만 전부 읽음)</span></div>`:""; })()}
+  ${HL.length?`<div class="histbar" id="histBar"><span class="hcnt" id="hCnt">${S.histSel.size}개 선택됨</span>
+      <button class="btn sm" data-hall>${HL.every(u=>S.histSel.has(u.id))?"전체 해제":"전체 선택"}</button>
       <button class="btn sm ghost" data-hnone ${S.histSel.size?"":"disabled"}>선택 해제</button>
       <button class="btn sm" data-dlsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 받기</button>
       ${delOk?`<button class="btn sm danger" data-delsel ${S.histSel.size?"":"disabled"}>선택한 ${S.histSel.size}개 삭제</button>`:""}
       <span class="note">파일 이름을 눌러도 선택돼요 · Shift 누르고 고르면 사이 파일까지 한 번에${delOk?" · 선택한 파일만 지웁니다":""}</span></div>`:""}
   <div class="panel hist" style="max-height:none">${groups.length? groups.map(g=>`<div class="hgrp"><div class="hghead"><b>${new Date(g.at).toLocaleString("ko-KR",{dateStyle:"short",timeStyle:"short"})}</b><span class="note">${g.list.length}개${(()=>{ const w=[...new Set(g.list.map(u=>u.by).filter(Boolean))]; return w.length?` · ${esc(w.join(", "))} 업로드`:""; })()}</span><span class="spacer"></span>
       <button class="btn sm ghost" data-gsel="${esc(g.k)}">${g.list.every(u=>S.histSel.has(u.id))?"묶음 해제":"묶음 선택"}</button>${delOk?`<button class="btn sm danger" data-gdel="${esc(g.k)}">이 시각 업로드 ${g.list.length}개 모두 삭제</button>`:""}</div>
-      ${g.list.map(row).join("")}</div>`).join("") : `<div class="hrow"><span class="nm" style="color:var(--muted)">저장된 파일이 없습니다.</span></div>`}</div>
+      ${g.list.map(row).join("")}</div>`).join("") : `<div class="hrow"><span class="nm" style="color:var(--muted)">${USE_API&&!S.histAll?"최근 7일 동안 올린 파일이 없습니다.":"저장된 파일이 없습니다."}</span></div>`}</div>
+  ${USE_API&&!S.histAll?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 0"><button class="btn sm" data-histall>이전 파일도 보기</button><span class="note">지금은 최근 7일 동안 올린 파일 ${HL.length}개만 보입니다. 누르면 서버(구글 드라이브)에 있는 전체 목록을 확인해 모두 보여 줍니다.</span></div>`:""}
   ${S.persisted?"":`<p class="note">이 브라우저에서는 저장 공간을 쓸 수 없어 새로고침하면 이력이 사라집니다.</p>`}</section></div>`;
 }
 async function deleteUploads(ids){ if(!canDelUp()){ toast("업로드 삭제는 마스터만 할 수 있습니다"); return; }
@@ -1801,8 +1819,8 @@ function histSync(){ const sel=S.histSel||new Set(), n=sel.size;
   const d=document.querySelector("[data-delsel]"); if(d){ d.disabled=!n; d.textContent=`선택한 ${n}개 삭제`; }
   const dl=document.querySelector("[data-dlsel]"); if(dl){ dl.disabled=!n; dl.textContent=`선택한 ${n}개 받기`; }
   const no=document.querySelector("[data-hnone]"); if(no) no.disabled=!n;
-  const al=document.querySelector("[data-hall]"); if(al) al.textContent=S.uploads.length&&S.uploads.every(u=>sel.has(u.id))?"전체 해제":"전체 선택";
-  document.querySelectorAll("[data-gsel]").forEach(b=>{ const ids=S.uploads.filter(u=>minuteKey(u.at)===b.dataset.gsel).map(u=>u.id); b.textContent=ids.length&&ids.every(id=>sel.has(id))?"묶음 해제":"묶음 선택"; }); }
+  const al=document.querySelector("[data-hall]"); const HL=histList(); if(al) al.textContent=HL.length&&HL.every(u=>sel.has(u.id))?"전체 해제":"전체 선택";
+  document.querySelectorAll("[data-gsel]").forEach(b=>{ const ids=histList().filter(u=>minuteKey(u.at)===b.dataset.gsel).map(u=>u.id); b.textContent=ids.length&&ids.every(id=>sel.has(id))?"묶음 해제":"묶음 선택"; }); }
 /* 업로드 이력: 올린 엑셀 원본 받기 (1개는 그대로, 여러 개는 zip 하나로) */
 const XL_MIME={xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",xlsm:"application/vnd.ms-excel.sheet.macroEnabled.12",xls:"application/vnd.ms-excel"};
 async function histDownload(ids){ let list=S.uploads.filter(u=>ids.includes(u.id)); if(!list.length){ toast("받을 파일이 없습니다"); return; }
@@ -1815,8 +1833,14 @@ async function histDownload(ids){ let list=S.uploads.filter(u=>ids.includes(u.id
   const d=new Date(); const blob=await z.generateAsync({type:"blob",compression:"STORE"});
   return saveFile(blob,`업로드파일_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}_${list.length}개.zip`); }
 document.addEventListener("click",async e=>{ const t=e.target.closest&&e.target.closest("[data-loadall]"); if(!t||t.disabled) return; t.disabled=true;
-  const lz=S.uploads.filter(u=>u.lazy&&!u.buf); const ok=await ensureBuf(lz,"그전 파일"); const view=S.view; await loadData(); S.view=view; render();
+  const lz=histList().filter(u=>u.lazy&&!u.buf); const ok=await ensureBuf(lz,"그전 파일"); if(USE_API) SRV.full=true;   // (12/13) 이번 창에서는 전부 읽음 (새로고침하면 다시 최근 것만)
+  const view=S.view; await loadData(); S.view=view; S.histAll=true; render();
   if(ok) toast(`그전 파일 ${lz.length}개를 불러왔습니다`,4000); });
+document.addEventListener("click",async e=>{ const t=e.target.closest&&e.target.closest("[data-histall]"); if(!t||t.disabled) return; t.disabled=true; t.textContent="서버 전체 목록 확인 중…";
+  try{ const j=await api("listFiles",{}); if(!j.ok) throw new Error(j.error||"listFiles"); const have=new Set(S.uploads.map(u=>String(u.id)));
+    (j.files||[]).forEach(f=>{ if(!have.has(String(f.id))) S.uploads.push({id:String(f.id),name:f.name,size:f.size,at:f.at,kind:f.kind,by:f.by||"",buf:null,lazy:true,win:false}); });
+    S.uploads.sort((a,b)=>b.at-a.at); S.histAll=true; render(); toast(`서버에 있는 파일 ${fmtN((j.files||[]).length)}개를 모두 보여 줍니다`,4000); }
+  catch(err){ console.error(err); t.disabled=false; t.textContent="이전 파일도 보기"; toast("서버 목록을 받지 못했습니다. 인터넷 확인 후 다시 눌러 주세요",5000); } });
 document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("[data-hdl],[data-dlsel]"); if(!t||t.disabled) return;
   histDownload(t.dataset.hdl!=null?[t.dataset.hdl]:[...(S.histSel||[])]); });
 function histPick(id,on,shift){ S.histSel=S.histSel||new Set(); const order=[...document.querySelectorAll("[data-hsel]")].map(c=>c.dataset.hsel);
@@ -1826,12 +1850,12 @@ function histPick(id,on,shift){ S.histSel=S.histSel||new Set(); const order=[...
 document.addEventListener("click",e=>{ const c=e.target.closest&&e.target.closest("[data-hsel]"); if(!c) return; histPick(c.dataset.hsel,c.checked,e.shiftKey); });
 document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("[data-hpick]"); if(!t) return; const id=t.dataset.hpick; S.histSel=S.histSel||new Set(); histPick(id,!S.histSel.has(id),e.shiftKey); });
 document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("[data-hall],[data-hnone]"); if(!t||t.disabled) return; S.histSel=S.histSel||new Set();
-  if(t.dataset.hnone!=null) S.histSel.clear(); else { const all=S.uploads.every(u=>S.histSel.has(u.id)); S.uploads.forEach(u=>all?S.histSel.delete(u.id):S.histSel.add(u.id)); } histSync(); });
+  if(t.dataset.hnone!=null) S.histSel.clear(); else { const HL=histList(); const all=HL.every(u=>S.histSel.has(u.id)); HL.forEach(u=>all?S.histSel.delete(u.id):S.histSel.add(u.id)); } histSync(); });
 document.addEventListener("click",async e=>{ const t=e.target.closest&&e.target.closest("[data-gdel],[data-gsel],[data-delsel]"); if(!t||t.disabled) return;
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 삭제할 수 없습니다"); return; }
   if(t.dataset.gsel==null&&!canDelUp()){ toast("업로드 삭제는 마스터만 할 수 있습니다"); return; }
   S.histSel=S.histSel||new Set();
-  if(t.dataset.gsel!=null){ const ids=S.uploads.filter(u=>minuteKey(u.at)===t.dataset.gsel).map(u=>u.id); const all=ids.every(id=>S.histSel.has(id)); ids.forEach(id=>all?S.histSel.delete(id):S.histSel.add(id)); histSync(); return; }
+  if(t.dataset.gsel!=null){ const ids=histList().filter(u=>minuteKey(u.at)===t.dataset.gsel).map(u=>u.id); const all=ids.every(id=>S.histSel.has(id)); ids.forEach(id=>all?S.histSel.delete(id):S.histSel.add(id)); histSync(); return; }
   const ids=t.dataset.gdel!=null?S.uploads.filter(u=>minuteKey(u.at)===t.dataset.gdel).map(u=>u.id):[...S.histSel];
   if(!ids.length) return;
   const when=t.dataset.gdel!=null?new Date(S.uploads.find(u=>u.id===ids[0]).at).toLocaleString("ko-KR",{dateStyle:"short",timeStyle:"short"})+"에 올린 ":"선택한 ";
@@ -2030,7 +2054,9 @@ document.addEventListener("click",async e=>{
     S.view=t.dataset.v; document.getElementById("gq").value=""; render(); document.getElementById("main").scrollTop=0; document.querySelectorAll(".wrap").forEach(e=>e.scrollTop=0); window.scrollTo(0,0); return; }
   if(t.dataset.find){ e.preventDefault(); const gq=document.getElementById("gq"); gq.value=t.dataset.find; S.view="search"; render(); return; }
   if(t.dataset.goto){ const q=document.getElementById("gq").value.trim(); S.filter[t.dataset.goto]=q; S.view="s:"+t.dataset.goto; render(); return; }
-  if(t.dataset.load){ const u=S.uploads.find(x=>x.id===t.dataset.load); if(u){ (async()=>{ if(!(await ensureBuf([u],"재고 파일"))) return; setActive(u); toast(`${u.name} 데이터로 전환했습니다.`); })(); } return; }
+  if(t.dataset.load){ const u=S.uploads.find(x=>x.id===t.dataset.load); if(u){ (async()=>{ if(!(await ensureBuf([u],"재고 파일"))) return;
+      if(USE_API&&!SRV.full){ try{ const j=await api("getStates",{prefixes:[`dispatch.sheetEdits.${u.id}`,`dispatch.plan.${u.id}.`]}); if(j.ok) Object.keys(j.states||{}).forEach(k=>{ if(!SRV.timers[k]) LS.set(k,j.states[k].value); }); }catch(e){ console.error(e); } }   // (12/13) 지난 재고 파일의 입력값·배차 저장본은 평소엔 안 받으므로 불러올 때 받음
+      setActive(u); toast(`${u.name} 데이터로 전환했습니다.`); })(); } return; }
   if(t.dataset.del){ const u=S.uploads.find(x=>x.id===t.dataset.del); if(!u) return; if(!canDelUp()){ toast("업로드 삭제는 마스터만 할 수 있습니다"); return; }
     if(!(await confirmBox(`'${u.name}' 업로드 기록을 삭제할까요? 되돌릴 수 없습니다.`,"삭제"))) return;
     await deleteUploads([u.id]); return; }
@@ -3418,7 +3444,7 @@ function cardWhoHTML(c,date,btn){ const hm=t=>`${dayKey(t)===dayKey(new Date())?
     if(!isMasterMe()) return ""; const m=cardActFind(c,date,x=>x.at>(c.at||0)); if(!m) return ""; const t=new Date(m.at);
     return `<div class="note" style="margin:2px 0 0;color:var(--neg)" title="${esc(t.toLocaleString("ko-KR"))}">⚠ 사용 이력: <b>${esc(m.name||"")}</b> · ${hm(t)} 발행 요청 — 결과(발행완료 등)가 서버에 안 올라옴 · 중복 발행 주의</div>`; }
   if(!c.at) return btn?`<div style="margin:2px 0 0">${btn}</div>`:""; const t=new Date(c.at);
-  const w=isMasterMe()?cardWho(c,date):""; const act={created:"발행",filled:"입력",sending:"전송 시작",error:"시도",cancelled:"취소",none:"재발행 허용"}[c.status]||"";
+  const w=isMasterMe()?cardWho(c,date):""; const act=({created:"발행",filled:"입력",sending:"전송 시작",error:"시도",cancelled:"취소",none:"재발행 허용"}[c.status]||"")+(c.other?` · ${c.other==="man"?"관리자":"프로그램"} 배차표로`:"");
   return `<div style="margin:2px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="note" style="margin:0" title="${esc(t.toLocaleString("ko-KR"))}">${w?`<b>${esc(w)}</b> · `:""}${hm(t)} ${act}</span>${btn||""}</div>`; }   // (12/13) [재발행 허용]을 누가·언제 오른쪽에 (칸 높이 줄임)
 /* (12/13) 마스터: 최근 2일 사용 이력 중 지금 보는 배차일이 아닌 날짜의 납품카드 발행 → 그 날짜를 알려 줌 */
 function cardOtherDays(P){ if(!isMasterMe()) return ""; cardActLoad(); if(!CARD_ACT.rows) return ""; const pre=`${fmtMD(P.date)} 배차`, cut=Date.now()-2*864e5; const g={};
@@ -3439,8 +3465,13 @@ function cardItemPlant(d,r,A){ const m=A&&A.manual&&r.alc&&A.manual[r.alc]; retu
 function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out; const st=cardLoad(P.date);
   P.dests.forEach(d=>{ const rule=destRuleOf(d); const plant0=cardPlant(d); const lead=Number(rule.cardLeadMin)||150;
     const A=Object.values(S.alc||{}).filter(x=>x&&x.destKey===d.key&&x.manual).sort((a,b)=>b.date-a.date)[0];
+    /* (12/13) 다른 배차표(관리자↔프로그램) 기준 수량: 관리자 배차표로 발행한 카드를 프로그램 배차 화면에서 볼 때 '바뀜' 경고 대신 안내 */
+    const acx=(P.alcCalc||[]).find(a=>a.d.key===d.key); const Am=acx&&acx.A; const basis=d.manualOn?"man":"prog"; const todayK=d.trips.map((t,k)=>t.next?-1:k).filter(k=>k>=0);
+    const altQ=(r,ti)=>{ if(!acx) return 0; if(basis==="man"){ const it=(acx.items||[]).find(i=>i.alc===r.alc); return it?Number(it.t[ti])||0:0; }
+      const m=Am&&Am.manual&&Am.manual[r.alc]; const j=todayK.indexOf(ti); return m&&j>=0?Number(m.t[j])||0:0; };
     d.trips.forEach((t,ti)=>{ if(t.next) return; const rowsT=d.rows.filter(r=>Number(r.qty[ti])>0); if(!rowsT.length) return;
       const grp={}; rowsT.forEach(r=>{ const pl=(!rule.hmcPlant&&cardItemPlant(d,r,A))||plant0; (grp[pl]=grp[pl]||[]).push(r); });
+      const altG={}; d.rows.forEach(r=>{ const q=altQ(r,ti); if(q>0){ const pl=(!rule.hmcPlant&&cardItemPlant(d,r,A))||plant0; (altG[pl]=altG[pl]||[]).push({itemNo:String(r.pn||"").trim(),qty:q}); } });
       const keys=Object.keys(grp).sort((a,b)=>(a===plant0?-1:b===plant0?1:a.localeCompare(b)));
       keys.forEach(plant=>{ const rows=grp[plant]; const ok=/^[1235]공장$/.test(plant);
       const items=rows.map(r=>({itemNo:String(r.pn||"").trim(),qty:Number(r.qty[ti])}));
@@ -3451,8 +3482,11 @@ function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out
       if(!ok) errs.push(`공장 "${plant||"없음"}" — 1·2·3·5공장만 발행`);
       const card={id,factory:plant,depDate:dep?cardYMD(dep):"",depTime:dep?`${p2(dep.getHours())}:${p2(dep.getMinutes())}`:"",arrDate:arr?cardYMD(arr):"",arrTime:arr?`${p2(arr.getHours())}:${p2(arr.getMinutes())}`:"",items};
       const sig=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,items]);
-      const s0=st[id]||{}; const status=s0.status||"none"; const changed=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
-      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,odd,split:keys.length>1,by:s0.by||"",at:Number(s0.at)||0}); }); }); });
+      const sigAlt=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,altG[plant]||[]]);
+      const s0=st[id]||{}; const status=s0.status||"none"; const diff=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
+      const other=diff&&(s0.src?(s0.src!==basis?s0.src:""):(s0.sig===sigAlt?(basis==="man"?"prog":"man"):""));   // 다른 배차표로 발행한 카드 (예전 기록은 수량으로 판단)
+      const changed=diff&&!other;
+      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,other,odd,split:keys.length>1,by:s0.by||"",at:Number(s0.at)||0,basis}); }); }); });
   return out; }
 /* (12/10) 짜투리 카드: 납입품목정보관리 용기당 수량을 바꾼 채 안 되돌린 품번 (공유 상태 dispatch.cardOdd = {품번:{set,unit,alc,by,at}}) */
 const ODD_KEY="dispatch.cardOdd";
@@ -3488,7 +3522,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
     <div class="toolbar" style="padding:0 0 6px">${edit?`<button class="btn primary" data-cardact="issue" ${busy||!nSel?"disabled":""}>납품카드 발행${nSel?` (${nSel}장)`:""}</button>
       ${oddLeft.length||odK.length?`<button class="btn warn" data-oddset="1" ${busy?"disabled":""}>짜투리 용기당 수량 바꾸기</button>`:""}${odK.length?`<button class="btn danger" data-oddback="1" ${busy?"disabled":""}>원래대로 되돌리기</button>`:""}
       <button class="btn" data-cardact="all" ${busy?"disabled":""}>미발행 모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<button class="btn extdl" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button></div>
-    ${cardOtherDays(P)}${oddBar}<div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th></th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태${isMasterMe()?" · 누가 언제":" · 언제"}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${(()=>{ const o=L.filter(c=>c.other); if(!o.length) return ""; const k=[...new Set(o.map(c=>c.other))]; return `<div class="wn" style="margin:0 0 6px">ℹ ${k.map(x=>x==="man"?"관리자":"프로그램").join("·")} 배차표로 납품카드를 발행했습니다 (${o.length}장: ${o.map(c=>`${esc(String(c.d.short||c.d.key).replace(/\n/g," "))} ${esc(c.t.label)}`).join(", ")}) · 지금 화면은 ${o[0].basis==="man"?"관리자":"프로그램"} 배차라 수량이 다르게 보여도 정상입니다</div>`; })()}${cardOtherDays(P)}${oddBar}<div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th></th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태${isMasterMe()?" · 누가 언제":" · 언제"}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="note" style="margin:4px 0 0">출발 시각 = 도착 시각 − ${[...new Set(L.map(c=>Number(destRuleOf(c.d).cardLeadMin)||150))].join("/")}분 (배차 규칙 '납품카드 출발→도착(분)'에서 납품처마다 바꿈) · 공장은 관리자 납품계획 '공장' 열 기준(규칙 '납품카드 공장'으로 바꿈)</p></section>`; }
 /* [확장 프로그램 받기] 납품카드 자동발행 크롬 확장 최신판 zip + 설치 방법 */
 function verLt(a,b){ const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number); for(let i=0;i<Math.max(x.length,y.length);i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)<(y[i]||0); } return false; }
@@ -3551,7 +3585,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     <p style="margin:0"><b>총 ${pick.length}장</b> · 품목 ${tot}줄</p>`,`${pick.length}장 발행`,760);
   if(!ok) return;
   actLog("납품카드 발행",`${fmtMD(P.date)} 배차 · ${pick.length}장 (${pick.map(c=>`${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label}`).join(", ")})${pick.some(c=>c.odd&&c.odd.length)?" · 짜투리 포함":""}`);
-  const sigOf={}; pick.forEach(c=>{ sigOf[c.card.id]=c.sig; cardPut(P.date,c.card.id,{status:"sending",msg:"",sig:c.sig}); });
+  const sigOf={}; pick.forEach(c=>{ sigOf[c.card.id]=c.sig; cardPut(P.date,c.card.id,{status:"sending",msg:"",sig:c.sig,src:c.basis}); });
   S.cardBusy=true; S.cardSel=new Set(); cardRedraw(); const res={filled:0,created:0,error:0,cancelled:0};
   try{ await issueDeliveryCards(pick.map(c=>c.card),d=>{ const st=d.status; if(res[st]!=null) res[st]++; cardPut(P.date,d.cardId,{status:st,msg:d.message||"",sig:sigOf[d.cardId]||null}); cardRedraw(); });
     const fin={created:0,filled:0,error:0,cancelled:0}; const st2=cardLoad(P.date); pick.forEach(c=>{ const x=(st2[c.card.id]||{}).status; if(fin[x]!=null) fin[x]++; });
@@ -4866,7 +4900,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-13c";
+const APP_VER="2026-12-13d";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -4881,11 +4915,14 @@ async function loadData(){
     S.uploads=[]; S.alc={}; startPoll(); }
   if(typeof XLSX==="undefined"){ document.getElementById("main").innerHTML=`<div class="wrap empty"><div class="drop"><h2>엑셀 처리 모듈을 불러오지 못했습니다</h2><p>인터넷 연결을 확인한 뒤 새로고침해 주세요.</p></div></div>`; return; }
   S.persisted = await DB.open();
-  const alccP=(ALCC.db?Promise.resolve():ALCC.open()).then(()=>ALCC.all());
-  S.uploads = (await DB.all()).sort((a,b)=>b.at-a.at);
+  const alccOpen=(ALCC.db?Promise.resolve():ALCC.open());
+  S.uploads = (await DB.all()).sort((a,b)=>b.at-a.at); await alccOpen;
+  const useAlc=u=>u.kind==="alc"&&(!USE_API||u.win||u.buf);   // (12/13) 서버 모드: 최근 21일 납품계획만 (계산에 쓰는 범위)
   if(!ALCC.ver){ let h=0; const src="alcp1|"+parseAlcBook+parseBook+buildGrid; for(let i=0;i<src.length;i++) h=(h*31+src.charCodeAt(i))|0; ALCC.ver=String(h); }
-  const alcc=await alccP; const alcNew=[]; const upIds=new Set(S.uploads.map(u=>String(u.id))); alcc.forEach((x,id)=>{ if(!upIds.has(id)) ALCC.del(id); });
-  for(const u of S.uploads.filter(u=>u.kind==="alc").reverse()){ try{ const c=alcc.get(String(u.id)); let a=c&&c.v===ALCC.ver?c.a:null;
+  const alcc=USE_API?await ALCC.getMany(S.uploads.filter(useAlc).map(u=>String(u.id))):await ALCC.all(); const alcNew=[]; const upIds=new Set(S.uploads.map(u=>String(u.id)));
+  if(USE_API){ const cut=Date.now()-RECENT.keepDays*864e5; ALCC.keys().then(ks=>ks.forEach(id=>{ if((upT(id)&&upT(id)<cut)||(!SRV.listSince&&!upIds.has(id))) ALCC.del(id); })).catch(()=>{}); }
+  else alcc.forEach((x,id)=>{ if(!upIds.has(id)) ALCC.del(id); });
+  for(const u of S.uploads.filter(useAlc).reverse()){ try{ const c=alcc.get(String(u.id)); let a=c&&c.v===ALCC.ver?c.a:null;
       if(!a&&u.buf){ a=parseAlcBook(parseBook(u.buf)); if(a) alcNew.push([u.id,a]); }
       if(a&&a.date){ const dest=alcDestFor(a,u.name); if(dest) S.alc[alcKey(dest.key,a.date)]=Object.assign(a,{at:u.at,uid:u.id,buf:u.buf,destKey:dest.key}); } }catch(e){ console.error(e); } }
   if(alcNew.length) await ALCC.putMany(alcNew);   // 한 번에 저장(새로 읽은 파일만)
@@ -4908,11 +4945,12 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
   setInterval(async()=>{ if(!AUTH.me||document.hidden||Object.keys(SRV.timers).length||SRV.busy) return;
     const busy=document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#main input,#main select,#main textarea,.dialog");
     if(busy||document.querySelector("#dlgHost .overlay")) return;
-    try{ const j=await api("stamp",{}); if(!j.ok) return;
+    try{ const j=await api("stamp",recentArgs()); if(!j.ok) return;
       if(j.role&&j.role!==AUTH.me.role){ AUTH.me.role=j.role; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} toast(`권한이 ${ROLE_KO[j.role]}(으)로 바뀌었습니다`); renderWho(); render(); }
       const mine=new Set(S.uploads.map(u=>String(u.id)).filter(id=>!UPQ.ids.has(id))), theirs=new Set((j.files||[]).map(String));
-      const filesDiff=mine.size!==theirs.size||[...theirs].some(id=>!mine.has(id));
-      const st=j.states||{}; const statesDiff=Object.keys(st).some(k=>SRV.st[k]!==st[k])||Object.keys(SRV.st).some(k=>!(k in st));
+      // (12/13) 서버가 최근 것만 주면: 새로 올라온 파일이 있거나, 최근 파일 중 서버에서 지워진 게 있을 때만
+      const filesDiff=j.since?([...theirs].some(id=>!mine.has(id))||S.uploads.some(u=>!UPQ.ids.has(String(u.id))&&(u.at||0)>=j.since&&!theirs.has(String(u.id)))):(mine.size!==theirs.size||[...theirs].some(id=>!mine.has(id)));
+      const st=j.states||{}; const statesDiff=Object.keys(st).filter(pullKey).some(k=>SRV.st[k]!==st[k])||Object.keys(SRV.st).filter(k=>pullKey(k)&&stWin(k,SRV.st[k],j)).some(k=>!(k in st));
       if(!filesDiff&&!statesDiff) return;
       if(filesDiff){ const view=S.view, dk=S.plan&&S.plan.date instanceof Date?dayKey(S.plan.date):null; const newIds=[...theirs].filter(id=>!mine.has(id)); await loadData();
         if(dk){ const M=S.book?getModels():null; const di=M&&M.cust?M.cust.dates.findIndex(d=>d instanceof Date&&dayKey(d)===dk):-1; if(di>=0){ S.planDi=di; S.planToday=false; } }
