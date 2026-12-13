@@ -631,11 +631,12 @@ async function ensureBuf(list,what){ const miss=list.filter(u=>u&&!u.buf); if(!m
   await Promise.all(Array.from({length:Math.min(6,miss.length)},worker));
   document.getElementById("toastHost").innerHTML=""; if(bad){ toast(`${bad}개 파일을 받지 못했습니다. 인터넷 확인 후 다시 눌러 주세요`,5000); return false; } return true; }
 /* 서버의 규칙·배차 수정본·고친 이유를 이 브라우저 사본으로 받음. 규칙이 바뀌었으면 true */
-async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor","dispatch.mwhy.","dispatch.cardOdd"]}); if(!j.ok) throw new Error(j.error);
+async function srvPullStates(){ const j=await api("getStates",{prefixes:["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor","dispatch.mwhy.","dispatch.cardOdd","dispatch.cards."]}); if(!j.ok) throw new Error(j.error);
   const st=j.states||{}; let rulesChanged=false, edits=false;
   Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]).forEach(k=>localStorage.removeItem(k));
   Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return;
-    if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor"||k==="dispatch.cardOdd"||k.startsWith("dispatch.mwhy.")) LS.set(k,v); });
+    if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor"||k==="dispatch.cardOdd"||k.startsWith("dispatch.mwhy.")) LS.set(k,v);
+    else if(k.startsWith("dispatch.cards.")) cardMerge(k,v); });
   return {rulesChanged,states:st,edits}; }
 
 /* ---------- 상태 ---------- */
@@ -3316,13 +3317,15 @@ function cmpData(P,ac){ const pd=P.dests.find(x=>x.key===ac.d.key)||ac.dest; con
   return {pd,A,pT,pN,mT,mN,cols,codes,pVal,mVal,unit,pnOf,edited:!!(useEdited&&P.edited),fromCalc:!useEdited}; }
 function cmpAcs(P){ const all=P.alcCalc||[]; return all.filter(ac=>ac.A&&ac.A.manual&&Object.values(ac.A.manual).some(m=>(m.t||[]).some(x=>x>0)||m.nx>0)
     &&!(ac.d.alcSrc&&all.some(o=>o!==ac&&o.A===ac.A))); }   // 에프유 RG3처럼 다른 납품처 파일을 빌려 쓰면 관리자 표가 따로 없음
+/* (12/13) 고른 사람 이름·납품카드 발행한 사람 이름은 마스터 계정에만 보임 */
+function isMasterMe(){ try{ return !!(AUTH.me&&AUTH.me.role==="admin"); }catch(e){ return false; } }
 /* (12/9) 관리자 배차가 프로그램과 다른 칸마다 '관리자가 이렇게 한 이유' — 서버 상태 dispatch.mwhy.<납품처>.<날짜>에 쌓음 (Claude가 읽어 학습) */
 const MGR_WHY=["고객사 요청·보관 공간","라인 정지·생산계획 변경","실제 생산이 계획과 다름","운행 횟수 줄이려고(비용)","차량·기사 사정","여유를 더 둠","여유를 줄임","사내 재고 부족·입고 지연","차수만 옮김(합계 같음)","관리자 착오(프로그램이 맞음)","기타"];
 const mwKey=(c,col)=>`${c}|${col.nx?"nx":col.i}`;
 const mwLS=(dk,date)=>`dispatch.mwhy.${dk}.${date instanceof Date?dayKey(date):date}`;
 function mwhyGet(dk,date){ try{ return JSON.parse(LS.get(mwLS(dk,date))||"{}")||{}; }catch(e){ return {}; } }
 function mwhySel(ac,P,x,mw,D){ const k=mwKey(x.c,x.col); const v=mw[k]||{}; const id=`${ac.d.key}~${P.date instanceof Date?dayKey(P.date):""}~${k}~${x.a}~${x.b}~${D.pnOf[x.c]||""}`;
-  return `<span class="mwhy"> <select data-mwhy="${esc(id)}" aria-label="관리자가 이렇게 한 이유"><option value="">이유 고르기</option>${MGR_WHY.map(o=>`<option ${o===v.w?"selected":""}>${esc(o)}</option>`).join("")}</select>${v.w?` <input data-mwhym="${esc(id)}" value="${esc(v.m||"")}" placeholder="메모(선택)" aria-label="메모" style="width:150px">`:""}${v.by?` <span class="note">${esc(v.by)}</span>`:""}</span>`; }
+  return `<span class="mwhy"> <select data-mwhy="${esc(id)}" aria-label="관리자가 이렇게 한 이유"><option value="">이유 고르기</option>${MGR_WHY.map(o=>`<option ${o===v.w?"selected":""}>${esc(o)}</option>`).join("")}</select>${v.w?` <input data-mwhym="${esc(id)}" value="${esc(v.m||"")}" placeholder="메모(선택)" aria-label="메모" style="width:150px">`:""}${v.by&&isMasterMe()?` <span class="note">${esc(v.by)}</span>`:""}</span>`; }
 function mwhySet(id,patch){ const [dk,day,k,a,b,pn]=id.split("~"); const key=mwLS(dk,day); const mw=mwhyGet(dk,day);
   const cur=Object.assign({},mw[k]||{},patch,{p:Number(a),q:Number(b),pn,by:AUTH.me&&AUTH.me.name||"",at:Date.now()}); if(!cur.w&&!cur.m) delete mw[k]; else mw[k]=cur;
   shareSet(key,JSON.stringify(mw)); }
@@ -3396,7 +3399,20 @@ function issueDeliveryCards(cards,onStatus){ return new Promise((resolve,reject)
   window.addEventListener("message",h); window.postMessage({channel:CARD_CH,type:"ISSUE",requestId,cards},cardTgt()); }); }
 const cardKey=date=>`dispatch.cards.${dayKey(date)}`;
 function cardLoad(date){ try{ return JSON.parse(LS.get(cardKey(date))||"{}"); }catch(e){ return {}; } }
-function cardPut(date,id,v){ const o=cardLoad(date); if(v==null) delete o[id]; else o[id]={...(o[id]||{}),...v,at:Date.now()}; shareSet(cardKey(date),JSON.stringify(o)); }
+function cardPut(date,id,v){ const o=cardLoad(date); if(v==null) delete o[id]; else o[id]={...(o[id]||{}),...v,at:Date.now(),by:(typeof AUTH!=="undefined"&&AUTH.me&&AUTH.me.name)||""}; shareSet(cardKey(date),JSON.stringify(o)); }
+/* (12/13) 다른 PC·계정에서 발행한 카드 상태를 받아 합침 (카드마다 더 나중에 바뀐 쪽) — 전에는 서버에 올리기만 하고 받지 않아 다른 계정에는 '미발행'으로 보였음 */
+function cardMerge(k,v){ let a={}, b={}; try{ a=JSON.parse(LS.get(k)||"{}")||{}; }catch(e){} try{ b=JSON.parse(v||"{}")||{}; }catch(e){ return; }
+  const o={...a}; Object.keys(b).forEach(id=>{ if(!o[id]||(Number(b[id]&&b[id].at)||0)>=(Number(o[id].at)||0)) o[id]=b[id]; }); LS.set(k,JSON.stringify(o)); }
+/* 발행한 사람이 기록 안 된 예전 카드(12/13 전): 마스터는 사용 이력(납품카드 발행)에서 찾아 보여 줌 */
+const CARD_ACT={rows:null,busy:false,at:0};
+function cardActLoad(){ if(CARD_ACT.busy||Date.now()-CARD_ACT.at<60000||typeof readActLog!=="function") return; if(!(typeof AUTH!=="undefined"&&AUTH.me&&AUTH.me.role==="admin")) return;
+  CARD_ACT.busy=true; readActLog().then(r=>{ CARD_ACT.rows=(r&&r.rows)||[]; }).catch(()=>{}).finally(()=>{ CARD_ACT.busy=false; CARD_ACT.at=Date.now(); cardRedraw(); }); }
+function cardWho(c,date){ if(c.by) return c.by; if(!CARD_ACT.rows){ cardActLoad(); return ""; } const lab=`${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label}`, pre=`${fmtMD(date)} 배차`;
+  const m=CARD_ACT.rows.filter(x=>x.kind==="납품카드 발행"&&String(x.what||"").startsWith(pre)&&(!c.at||x.at<=c.at+60000)&&((String(x.what).match(/\((.*)\)/)||[])[1]||"").split(", ").includes(lab)).sort((x,y)=>y.at-x.at)[0];
+  return m?m.name:""; }
+function cardWhoHTML(c,date){ if(c.status==="none"&&!/재발행/.test(c.msg||"")) return ""; if(!c.at) return ""; const t=new Date(c.at); const today=dayKey(t)===dayKey(new Date());
+  const w=isMasterMe()?cardWho(c,date):""; const act={created:"발행",filled:"입력",sending:"전송 시작",error:"시도",cancelled:"취소",none:"재발행 허용"}[c.status]||"";
+  return `<div class="note" style="margin:2px 0 0" title="${esc(t.toLocaleString("ko-KR"))}">${w?`<b>${esc(w)}</b> · `:""}${today?"":esc(fmtMD(t))+" "}${p2(t.getHours())}:${p2(t.getMinutes())} ${act}</div>`; }
 function cardPlant(d){ const r=destRuleOf(d); if(r.hmcPlant) return String(r.hmcPlant).trim();
   const A=Object.values(S.alc||{}).filter(x=>x&&x.destKey===d.key&&x.manual).sort((a,b)=>b.date-a.date)[0];
   if(A){ const c={}; Object.values(A.manual).forEach(m=>{ if(m.plant>0) c[m.plant]=(c[m.plant]||0)+1; }); const top=Object.entries(c).sort((a,b)=>b[1]-a[1])[0]; if(top) return top[0]+"공장"; }
@@ -3424,7 +3440,7 @@ function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out
       const card={id,factory:plant,depDate:dep?cardYMD(dep):"",depTime:dep?`${p2(dep.getHours())}:${p2(dep.getMinutes())}`:"",arrDate:arr?cardYMD(arr):"",arrTime:arr?`${p2(arr.getHours())}:${p2(arr.getMinutes())}`:"",items};
       const sig=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,items]);
       const s0=st[id]||{}; const status=s0.status||"none"; const changed=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
-      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,odd,split:keys.length>1}); }); }); });
+      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,odd,split:keys.length>1,by:s0.by||"",at:Number(s0.at)||0}); }); }); });
   return out; }
 /* (12/10) 짜투리 카드: 납입품목정보관리 용기당 수량을 바꾼 채 안 되돌린 품번 (공유 상태 dispatch.cardOdd = {품번:{set,unit,alc,by,at}}) */
 const ODD_KEY="dispatch.cardOdd";
@@ -3450,7 +3466,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
   const rows=L.map(c=>`<tr style="box-shadow:inset 5px 0 0 ${cardColor(c.d)};${c.changed?"background:var(--warn-soft)":`background:color-mix(in srgb,${cardColor(c.d)} 7%,transparent)`}"><td style="padding-left:12px">${edit?`<input type="checkbox" data-cardsel="${esc(c.card.id)}" ${S.cardSel.has(c.card.id)&&!blocked(c)?"checked":""} ${blocked(c)||busy?"disabled":""} aria-label="${esc(c.card.id)} 선택">`:""}</td>
     <td style="white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${nm(c.d)}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory||"-")}${c.split?` <span class="note" title="이 배차에 공장이 다른 품번이 섞여 있어 관리자 납품계획 '공장' 열대로 카드를 나눴습니다">공장별 카드</span>`:""}</td><td style="white-space:nowrap">${esc(c.card.depDate.slice(5))} ${esc(c.card.depTime)} → ${esc(c.card.arrDate.slice(5))} ${esc(c.card.arrTime)}</td>
     <td>${c.card.items.map(it=>{ const o=(c.odd||[]).find(x=>x.pn===it.itemNo); return `${esc(it.itemNo)} <b>${fmtN(it.qty)}</b>${o?` <span class="pill warn" title="용기 하나를 못 채움 → 납입품목정보관리 용기당 수량을 ${o.r}로 바꾼 뒤 이 카드 발행">짜투리 · 용기당 ${o.r}</span>${o.mixed?` <span class="note" style="color:var(--neg)">정상 용기와 섞임 — 확인</span>`:""}`:""}`; }).join("<br>")}</td>
-    <td>${pill(c)}${c.status==="filled"?`<div class="note" style="margin:2px 0 0;color:var(--warn)">현대차 화면에서 [생성]을 눌러주세요</div>`:""}${c.status==="error"&&c.msg?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.msg)}</div>`:""}
+    <td>${pill(c)}${cardWhoHTML(c,P.date)}${c.status==="filled"?`<div class="note" style="margin:2px 0 0;color:var(--warn)">현대차 화면에서 [생성]을 눌러주세요</div>`:""}${c.status==="error"&&c.msg?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.msg)}</div>`:""}
       ${c.changed?`<div class="note" style="margin:2px 0 0;color:var(--neg)">배차가 바뀜 → 현대차에서 생성취소 후 재발행 필요</div>`:""}${c.errs.length&&c.eligible?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.errs.join(" · "))}</div>`:""}${!c.eligible?`<div class="note" style="margin:2px 0 0">발행 대상 아님 (${esc(c.card.factory||"공장 없음")})</div>`:""}${why(c)?`<div class="note" style="margin:2px 0 0;color:var(--neg)">⛔ ${esc(why(c))}</div>`:""}
       ${edit&&(c.status==="created"||c.status==="filled")?`<button class="btn sm ghost" data-cardre="${esc(c.card.id)}" ${busy?"disabled":""}>재발행 허용</button>`:""}</td></tr>`).join("");
   const nSel=L.filter(c=>S.cardSel.has(c.card.id)&&!blocked(c)).length; const nDone=L.filter(c=>c.status==="created").length;
@@ -3461,7 +3477,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
     <div class="toolbar" style="padding:0 0 6px">${edit?`<button class="btn primary" data-cardact="issue" ${busy||!nSel?"disabled":""}>납품카드 발행${nSel?` (${nSel}장)`:""}</button>
       ${oddLeft.length||odK.length?`<button class="btn warn" data-oddset="1" ${busy?"disabled":""}>짜투리 용기당 수량 바꾸기</button>`:""}${odK.length?`<button class="btn danger" data-oddback="1" ${busy?"disabled":""}>원래대로 되돌리기</button>`:""}
       <button class="btn" data-cardact="all" ${busy?"disabled":""}>미발행 모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<button class="btn extdl" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button></div>
-    ${oddBar}<div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th></th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${oddBar}<div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th></th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태${isMasterMe()?" · 누가 언제":" · 언제"}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="note" style="margin:4px 0 0">출발 시각 = 도착 시각 − ${[...new Set(L.map(c=>Number(destRuleOf(c.d).cardLeadMin)||150))].join("/")}분 (배차 규칙 '납품카드 출발→도착(분)'에서 납품처마다 바꿈) · 공장은 관리자 납품계획 '공장' 열 기준(규칙 '납품카드 공장'으로 바꿈)</p></section>`; }
 /* [확장 프로그램 받기] 납품카드 자동발행 크롬 확장 최신판 zip + 설치 방법 */
 function verLt(a,b){ const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number); for(let i=0;i<Math.max(x.length,y.length);i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)<(y[i]||0); } return false; }
@@ -4839,7 +4855,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-11o";
+const APP_VER="2026-12-13a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
