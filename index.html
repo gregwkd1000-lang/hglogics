@@ -3447,7 +3447,9 @@ function issueDeliveryCards(cards,onStatus){ return new Promise((resolve,reject)
   window.addEventListener("message",h); window.postMessage({channel:CARD_CH,type:"ISSUE",requestId,cards},cardTgt()); }); }
 const cardKey=date=>`dispatch.cards.${dayKey(date)}`;
 function cardLoad(date){ try{ return JSON.parse(LS.get(cardKey(date))||"{}"); }catch(e){ return {}; } }
-function cardPut(date,id,v){ const o=cardLoad(date); if(v==null) delete o[id]; else o[id]={...(o[id]||{}),...v,at:Date.now(),by:(typeof AUTH!=="undefined"&&AUTH.me&&AUTH.me.name)||""}; shareSet(cardKey(date),JSON.stringify(o)); }
+function cardPut(date,id,v){ const k=`dispatch.cards.${String(id).split("|")[0]}`;   // (12/13) 카드 id 앞 날짜로 저장 (명일 1차 카드는 내일 날짜 → 내일 화면 1차에 '작일 발행'으로 보임)
+  let o={}; try{ o=JSON.parse(LS.get(k)||"{}")||{}; }catch(e){} if(v==null) delete o[id]; else o[id]={...(o[id]||{}),...v,at:Date.now(),by:(typeof AUTH!=="undefined"&&AUTH.me&&AUTH.me.name)||""}; shareSet(k,JSON.stringify(o)); }
+function cardNextDay(date){ const t=new Date(date.getFullYear(),date.getMonth(),date.getDate()+1); if(t.getDay()===0) t.setDate(t.getDate()+1); return t; }   // 명일 = 다음 날 (일요일이면 월요일)
 /* (12/13) 다른 PC·계정에서 발행한 카드 상태를 받아 합침 (카드마다 더 나중에 바뀐 쪽) — 전에는 서버에 올리기만 하고 받지 않아 다른 계정에는 '미발행'으로 보였음 */
 function cardMerge(k,v){ let a={}, b={}; try{ a=JSON.parse(LS.get(k)||"{}")||{}; }catch(e){} try{ b=JSON.parse(v||"{}")||{}; }catch(e){ return; }
   if(typeof CARD_ACT!=="undefined"&&LS.get(k)!==v) CARD_ACT.at=0;   // 새 발행 기록이 오면 사용 이력도 다시 읽음
@@ -3466,7 +3468,7 @@ function cardWhoHTML(c,date,btn){ const hm=t=>`${dayKey(t)===dayKey(new Date())?
     if(!isMasterMe()) return ""; const m=cardActFind(c,date,x=>x.at>(c.at||0)); if(!m) return ""; const t=new Date(m.at);
     return `<div class="note" style="margin:2px 0 0;color:var(--neg)" title="${esc(t.toLocaleString("ko-KR"))}">⚠ 사용 이력: <b>${esc(m.name||"")}</b> · ${hm(t)} 발행 요청 — 결과(발행완료 등)가 서버에 안 올라옴 · 중복 발행 주의</div>`; }
   if(!c.at) return btn?`<div style="margin:2px 0 0">${btn}</div>`:""; const t=new Date(c.at);
-  const w=isMasterMe()?cardWho(c,date):""; const act=({created:"발행",filled:"입력",sending:"전송 시작",error:"시도",cancelled:"취소",none:"재발행 허용"}[c.status]||"")+(c.other?` · ${c.other==="man"?"관리자":"프로그램"} 배차표로`:"");
+  const w=isMasterMe()?cardWho(c,date):""; const act=({created:"발행",filled:"입력",sending:"전송 시작",error:"시도",cancelled:"취소",none:"재발행 허용"}[c.status]||"")+(c.other?` · ${c.other==="man"?"관리자":"프로그램"} 배차표로`:"")+(c.pre?" · 작일 명일 1차로":"");
   return `<div style="margin:2px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="note" style="margin:0" title="${esc(t.toLocaleString("ko-KR"))}">${w?`<b>${esc(w)}</b> · `:""}${hm(t)} ${act}</span>${btn||""}</div>`; }   // (12/13) [재발행 허용]을 누가·언제 오른쪽에 (칸 높이 줄임)
 /* (12/13) 마스터: 최근 2일 사용 이력 중 지금 보는 배차일이 아닌 날짜의 납품카드 발행 → 그 날짜를 알려 줌 */
 function cardOtherDays(P){ if(!isMasterMe()) return ""; cardActLoad(); if(!CARD_ACT.rows) return ""; const pre=`${fmtMD(P.date)} 배차`, cut=Date.now()-2*864e5; const g={};
@@ -3484,31 +3486,33 @@ const cardYMD=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
 /* (12/11) 품번별 공장: 관리자 납품계획의 '공장' 열 (예: 강호 Y13 36600-2BEF1 = 3공장). 한 배차에 공장이 섞이면 공장별로 카드를 나눔
    — 고객사 하나에 공장 하나만 정해 1공장 카드에 3공장 품번이 들어가 현대차 확장이 멈추던 문제 */
 function cardItemPlant(d,r,A){ const m=A&&A.manual&&r.alc&&A.manual[r.alc]; return m&&Number(m.plant)>0?`${Number(m.plant)}공장`:""; }
-function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out; const st=cardLoad(P.date);
+function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out; const st=cardLoad(P.date); const tom=cardNextDay(P.date), stN=cardLoad(tom);
   P.dests.forEach(d=>{ const rule=destRuleOf(d); const plant0=cardPlant(d); const lead=Number(rule.cardLeadMin)||150;
     const A=Object.values(S.alc||{}).filter(x=>x&&x.destKey===d.key&&x.manual).sort((a,b)=>b.date-a.date)[0];
     /* (12/13) 다른 배차표(관리자↔프로그램) 기준 수량: 관리자 배차표로 발행한 카드를 프로그램 배차 화면에서 볼 때 '바뀜' 경고 대신 안내 */
     const acx=(P.alcCalc||[]).find(a=>a.d.key===d.key); const Am=acx&&acx.A; const basis=d.manualOn?"man":"prog"; const todayK=d.trips.map((t,k)=>t.next?-1:k).filter(k=>k>=0);
     const altQ=(r,ti)=>{ if(!acx) return 0; if(basis==="man"){ const it=(acx.items||[]).find(i=>i.alc===r.alc); return it?Number(it.t[ti])||0:0; }
       const m=Am&&Am.manual&&Am.manual[r.alc]; const j=todayK.indexOf(ti); return m&&j>=0?Number(m.t[j])||0:0; };
-    d.trips.forEach((t,ti)=>{ if(t.next) return; const rowsT=d.rows.filter(r=>Number(r.qty[ti])>0); if(!rowsT.length) return;
+    const ti1=d.trips.findIndex(x=>!x.next);
+    d.trips.forEach((t,ti)=>{ const isNext=!!t.next; if(isNext&&ti1<0) return; const dD=isNext?tom:P.date; const rowsT=d.rows.filter(r=>Number(r.qty[ti])>0); if(!rowsT.length) return;   // (12/13) 명일 1차도 오늘 발행 (날짜는 내일, 저장은 내일 1차 카드로)
       const grp={}; rowsT.forEach(r=>{ const pl=(!rule.hmcPlant&&cardItemPlant(d,r,A))||plant0; (grp[pl]=grp[pl]||[]).push(r); });
       const altG={}; d.rows.forEach(r=>{ const q=altQ(r,ti); if(q>0){ const pl=(!rule.hmcPlant&&cardItemPlant(d,r,A))||plant0; (altG[pl]=altG[pl]||[]).push({itemNo:String(r.pn||"").trim(),qty:q}); } });
       const keys=Object.keys(grp).sort((a,b)=>(a===plant0?-1:b===plant0?1:a.localeCompare(b)));
       keys.forEach(plant=>{ const rows=grp[plant]; const ok=/^[1235]공장$/.test(plant);
       const items=rows.map(r=>({itemNo:String(r.pn||"").trim(),qty:Number(r.qty[ti])}));
       const odd=rule.cardOddSet?rows.filter(r=>Number(r.unit)>0&&Number(r.qty[ti])%Number(r.unit)!==0).map(r=>({pn:String(r.pn||"").trim(),alc:r.alc||"",unit:Number(r.unit),r:Number(r.qty[ti])%Number(r.unit),mixed:Number(r.qty[ti])>Number(r.unit)})):[];
-      const id=`${dayKey(P.date)}|${d.key}|${ti}${plant===keys[0]?"":"|"+plant}`; const hm=cardHM(t.time); const errs=[];
-      let arr=null, dep=null; if(hm){ arr=new Date(P.date.getFullYear(),P.date.getMonth(),P.date.getDate(),hm.h,hm.mi); dep=new Date(+arr-lead*60000); } else errs.push(`도착 시각 "${t.time||""}"을 읽을 수 없음`);
+      const id=`${dayKey(dD)}|${d.key}|${isNext?ti1:ti}${plant===keys[0]?"":"|"+plant}`; const hm=cardHM(t.time)||(isNext?cardHM(d.trips[ti1].time):null); const errs=[];   // 명일 1차 시각이 비어 있으면 1차 시각
+      let arr=null, dep=null; if(hm){ arr=new Date(dD.getFullYear(),dD.getMonth(),dD.getDate(),hm.h,hm.mi); dep=new Date(+arr-lead*60000); } else errs.push(`도착 시각 "${t.time||""}"을 읽을 수 없음`);
       items.forEach(it=>{ if(!/^[0-9A-Z]{5}-[0-9A-Z]{5}$/.test(it.itemNo)) errs.push(`품번 "${it.itemNo}" 형식 확인`); if(!(it.qty>0)||!Number.isInteger(it.qty)) errs.push(`${it.itemNo} 수량 ${it.qty}`); });
       if(!ok) errs.push(`공장 "${plant||"없음"}" — 1·2·3·5공장만 발행`);
       const card={id,factory:plant,depDate:dep?cardYMD(dep):"",depTime:dep?`${p2(dep.getHours())}:${p2(dep.getMinutes())}`:"",arrDate:arr?cardYMD(arr):"",arrTime:arr?`${p2(arr.getHours())}:${p2(arr.getMinutes())}`:"",items};
       const sig=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,items]);
       const sigAlt=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,altG[plant]||[]]);
-      const s0=st[id]||{}; const status=s0.status||"none"; const diff=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
+      const s0=(isNext?stN:st)[id]||{}; const status=s0.status||"none"; const diff=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
       const other=diff&&(s0.src?(s0.src!==basis?s0.src:""):(s0.sig===sigAlt?(basis==="man"?"prog":"man"):""));   // 다른 배차표로 발행한 카드 (예전 기록은 수량으로 판단)
-      const changed=diff&&!other;
-      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,other,odd,split:keys.length>1,by:s0.by||"",at:Number(s0.at)||0,basis}); }); }); });
+      const pre=!!s0.pre&&!isNext;   // 작일 명일 1차로 발행해 둔 오늘 1차
+      const preDiff=pre&&diff&&!other, changed=diff&&!other&&!pre;
+      out.push({d,t,ti,card,sig,errs,eligible:ok,status,msg:s0.msg||"",changed,other,pre,preDiff,next:isNext,date:dD,odd,split:keys.length>1,by:s0.by||"",at:Number(s0.at)||0,basis}); }); }); });
   return out; }
 /* (12/10) 짜투리 카드: 납입품목정보관리 용기당 수량을 바꾼 채 안 되돌린 품번 (공유 상태 dispatch.cardOdd = {품번:{set,unit,alc,by,at}}) */
 const ODD_KEY="dispatch.cardOdd";
@@ -3535,12 +3539,12 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
     <td style="white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${nm(c.d)}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory||"-")}${c.split?` <span class="note" title="이 배차에 공장이 다른 품번이 섞여 있어 관리자 납품계획 '공장' 열대로 카드를 나눴습니다">공장별 카드</span>`:""}</td><td style="white-space:nowrap">${esc(c.card.depDate.slice(5))} ${esc(c.card.depTime)} → ${esc(c.card.arrDate.slice(5))} ${esc(c.card.arrTime)}</td>
     <td>${c.card.items.map(it=>{ const o=(c.odd||[]).find(x=>x.pn===it.itemNo); return `${esc(it.itemNo)} <b>${fmtN(it.qty)}</b>${o?` <span class="pill warn" title="용기 하나를 못 채움 → 납입품목정보관리 용기당 수량을 ${o.r}로 바꾼 뒤 이 카드 발행">짜투리 · 용기당 ${o.r}</span>${o.mixed?` <span class="note" style="color:var(--neg)">정상 용기와 섞임 — 확인</span>`:""}`:""}`; }).join("<br>")}</td>
     <td>${pill(c)}${cardWhoHTML(c,P.date,`${edit&&(c.status==="created"||c.status==="filled")?`<button class="btn sm ghost" data-cardre="${esc(c.card.id)}" ${busy?"disabled":""}>재발행 허용</button>`:""}`)}${c.status==="filled"?`<div class="note" style="margin:2px 0 0;color:var(--warn)">현대차 화면에서 [생성]을 눌러주세요</div>`:""}${c.status==="error"&&c.msg?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.msg)}</div>`:""}
-      ${c.changed?`<div class="note" style="margin:2px 0 0;color:var(--neg)">배차가 바뀜 → 현대차에서 생성취소 후 재발행 필요</div>`:""}${c.errs.length&&c.eligible?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.errs.join(" · "))}</div>`:""}${!c.eligible?`<div class="note" style="margin:2px 0 0">발행 대상 아님 (${esc(c.card.factory||"공장 없음")})</div>`:""}${why(c)?`<div class="note" style="margin:2px 0 0;color:var(--neg)">⛔ ${esc(why(c))}</div>`:""}</td></tr>`).join("");
+      ${c.changed?`<div class="note" style="margin:2px 0 0;color:var(--neg)">배차가 바뀜 → 현대차에서 생성취소 후 재발행 필요</div>`:""}${c.preDiff?`<div class="note" style="margin:2px 0 0;color:var(--warn)">작일 명일 1차로 발행한 카드와 오늘 1차 수량·시간이 다름 → 현대차 카드 확인</div>`:""}${c.errs.length&&c.eligible?`<div class="note" style="margin:2px 0 0;color:var(--neg)">${esc(c.errs.join(" · "))}</div>`:""}${!c.eligible?`<div class="note" style="margin:2px 0 0">발행 대상 아님 (${esc(c.card.factory||"공장 없음")})</div>`:""}${why(c)?`<div class="note" style="margin:2px 0 0;color:var(--neg)">⛔ ${esc(why(c))}</div>`:""}</td></tr>`).join("");
   const nSel=L.filter(c=>S.cardSel.has(c.card.id)&&!blocked(c)).length; const nDone=L.filter(c=>c.status==="created").length;
   const oddLeft=L.filter(c=>cardOpen(c)&&c.odd&&c.odd.length);
   const oddBar=odK.length?`<div class="wn bad" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px"><b>용기당 수량 바뀌어 있음:</b> ${odK.map(pn=>`납입품목정보관리 <b>${esc(oddTxt(pn,od[pn]))}</b> 지금 <b>${od[pn].set}</b>개 (원래 ${od[pn].orig!=null?od[pn].orig:od[pn].unit}${od[pn].by?` · ${esc(od[pn].by)}`:""})`).join(" · ")} <span class="note" style="margin:0">짜투리 카드 출력까지 마친 뒤 위 [원래대로 되돌리기]</span></div>`
     :oddLeft.length?`<div class="wn warn" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px"><b>짜투리 카드 ${oddLeft.length}장</b> (${oddLeft.map(c=>`${nm(c.d)} ${esc(c.t.label)}`).join(", ")}) · 정상 카드를 먼저 발행·출력 → <b>[짜투리 용기당 수량 바꾸기]</b> → 짜투리 카드 발행·출력 → <b>[원래대로 되돌리기]</b></div>`:"";
-  return `<section class="sec" id="cardSec"><h3>납품카드 발행 <small>현대차 HMG Partner · 배차 1회 = 카드 1장 · 발행완료 ${nDone}/${L.filter(c=>c.eligible).length} · 지금 화면의 배차(${P.manualOn?"관리자 배차":"프로그램 배차, 손으로 고친 값 포함"}) 기준 · 명일 1차는 다음 날 1차로 발행</small></h3>
+  return `<section class="sec" id="cardSec"><h3>납품카드 발행 <small>현대차 HMG Partner · 배차 1회 = 카드 1장 · 발행완료 ${nDone}/${L.filter(c=>c.eligible).length} · 지금 화면의 배차(${P.manualOn?"관리자 배차":"프로그램 배차, 손으로 고친 값 포함"}) 기준 · 명일 1차는 오늘 발행(날짜는 내일) → 내일 화면 1차에 '작일 발행'으로 표시</small></h3>
     <div class="toolbar" style="padding:0 0 6px">${SRV.bg?`<span class="note" style="margin:0;color:var(--warn)">지난 납품계획 받는 중 — 다 받고 배차를 다시 계산하면 발행할 수 있습니다</span>`:""}${edit?`<button class="btn primary" data-cardact="issue" ${busy||!nSel||SRV.bg?"disabled":""}>납품카드 발행${nSel?` (${nSel}장)`:""}</button>
       ${oddLeft.length||odK.length?`<button class="btn warn" data-oddset="1" ${busy?"disabled":""}>짜투리 용기당 수량 바꾸기</button>`:""}${odK.length?`<button class="btn danger" data-oddback="1" ${busy?"disabled":""}>원래대로 되돌리기</button>`:""}
       <button class="btn" data-cardact="all" ${busy?"disabled":""}>미발행 모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<button class="btn extdl" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button></div>
@@ -3605,15 +3609,17 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   const tot=pick.reduce((s,c)=>s+c.card.items.length,0);
   const ok=await dialogBox(`<h3 style="margin:0">납품카드 ${pick.length}장 발행</h3><p style="margin:0">확장(${esc(ver)})이 현대차 납품카드발행(VMI) 화면에 아래 내용을 입력합니다. 입력이 끝나면 현대차 화면에서 <b>[생성]</b>을 눌러 주세요. 차량번호는 확장이 11/11/1111로 넣습니다.</p>
     <div style="max-height:50vh;overflow:auto"><table class="mini" style="margin:0"><thead><tr><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th></tr></thead><tbody>${pick.map(c=>`<tr style="box-shadow:inset 5px 0 0 ${cardColor(c.d)}"><td style="padding-left:12px;white-space:nowrap"><span class="cardcust" style="background:${cardColor(c.d)}">${esc(String(c.d.short||c.d.key).replace(/\n/g," "))}</span> ${esc(c.t.label)}</td><td>${esc(c.card.factory)}</td><td style="white-space:nowrap">${esc(c.card.depDate)} ${esc(c.card.depTime)} → ${esc(c.card.arrDate)} ${esc(c.card.arrTime)}</td><td>${c.card.items.map(it=>`${esc(it.itemNo)} ${fmtN(it.qty)}개`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
-    <p style="margin:0"><b>총 ${pick.length}장</b> · 품목 ${tot}줄</p>`,`${pick.length}장 발행`,760);
+    <p style="margin:0"><b>총 ${pick.length}장</b> · 품목 ${tot}줄</p>${pick.some(c=>c.next)?`<p class="note" style="margin:0">명일 1차 ${pick.filter(c=>c.next).length}장은 날짜를 <b>${esc(cardYMD(cardNextDay(P.date)))}</b>(내일)로 따로 한 번 더 입력합니다. 내일 화면에서는 그 1차가 '발행완료 · 작일 명일 1차로'로 보입니다.</p>`:""}`,`${pick.length}장 발행`,760);
   if(!ok) return;
   actLog("납품카드 발행",`${fmtMD(P.date)} 배차 · ${pick.length}장 (${pick.map(c=>`${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label}`).join(", ")})${pick.some(c=>c.odd&&c.odd.length)?" · 짜투리 포함":""}`);
-  const sigOf={}; pick.forEach(c=>{ sigOf[c.card.id]=c.sig; cardPut(P.date,c.card.id,{status:"sending",msg:"",sig:c.sig,src:c.basis}); });
+  const sigOf={}; pick.forEach(c=>{ sigOf[c.card.id]=c.sig; cardPut(P.date,c.card.id,{status:"sending",msg:"",sig:c.sig,src:c.basis,pre:c.next?true:undefined}); });
   S.cardBusy=true; S.cardSel=new Set(); cardRedraw(); const res={filled:0,created:0,error:0,cancelled:0};
-  try{ await issueDeliveryCards(pick.map(c=>c.card),d=>{ const st=d.status; if(res[st]!=null) res[st]++; cardPut(P.date,d.cardId,{status:st,msg:d.message||"",sig:sigOf[d.cardId]||null}); cardRedraw(); });
-    const fin={created:0,filled:0,error:0,cancelled:0}; const st2=cardLoad(P.date); pick.forEach(c=>{ const x=(st2[c.card.id]||{}).status; if(fin[x]!=null) fin[x]++; });
+  try{ // (12/13) 확장은 차량번호·출발일시·도착날짜를 한 번 발행할 때 첫 카드에만 넣으므로, 날짜가 다른 명일 1차 카드는 따로 한 번 더 보냄
+    const grpD=[...new Set(pick.map(c=>c.card.arrDate))].sort();
+    for(const gd of grpD){ const L2=pick.filter(c=>c.card.arrDate===gd); await issueDeliveryCards(L2.map(c=>c.card),d=>{ const st=d.status; if(res[st]!=null) res[st]++; cardPut(P.date,d.cardId,{status:st,msg:d.message||"",sig:sigOf[d.cardId]||null}); cardRedraw(); }); }
+    const fin={created:0,filled:0,error:0,cancelled:0}; pick.forEach(c=>{ const x=(cardLoad(c.date)[c.card.id]||{}).status; if(fin[x]!=null) fin[x]++; });
     toast(`납품카드 처리 끝: 발행완료 ${fin.created} · 입력완료(현대차에서 [생성] 대기) ${fin.filled}${fin.error?` · 오류 ${fin.error}`:""}${fin.cancelled?` · 취소 ${fin.cancelled}`:""}`,8000); }
-  catch(err){ pick.forEach(c=>{ const o=cardLoad(P.date)[c.card.id]; if(o&&o.status==="sending") cardPut(P.date,c.card.id,{status:"none"}); }); toast(err.message||"발행 요청이 거절됐습니다",6000); }
+  catch(err){ pick.forEach(c=>{ const o=cardLoad(c.date)[c.card.id]; if(o&&o.status==="sending") cardPut(P.date,c.card.id,{status:"none",pre:undefined}); }); toast(err.message||"발행 요청이 거절됐습니다",6000); }
   finally{ S.cardBusy=false; cardRedraw(); } });
 /* (12/10b) 짜투리 용기당 수량 바꾸기·되돌리기 (발행과 따로). 같은 품번·같은 짜투리 개수 카드는 한 번 바꾸고 묶어서 발행 */
 function cardOddGroups(L){ const by=new Map();
@@ -4923,7 +4929,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-13e";
+const APP_VER="2026-12-13f";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
