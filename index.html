@@ -3464,7 +3464,7 @@ const cardLab=c=>`${String(c.d.short||c.d.key).replace(/\n/g," ")} ${c.t.label}`
 function cardActFind(c,date,test){ cardActLoad(); if(!CARD_ACT.rows) return null; const pre=`${fmtMD(date)} 배차`, lab=cardLab(c);
   return CARD_ACT.rows.filter(x=>x.kind==="납품카드 발행"&&String(x.what||"").startsWith(pre)&&test(x)&&cardActList(x).includes(lab)).sort((x,y)=>y.at-x.at)[0]||null; }
 function cardWho(c,date){ if(c.by) return c.by; const m=cardActFind(c,date,x=>!c.at||x.at<=c.at+60000); return m?m.name:""; }
-function cardWhoHTML(c,date,btn){ const hm=t=>`${dayKey(t)===dayKey(new Date())?"":esc(fmtMD(t))+" "}${p2(t.getHours())}:${p2(t.getMinutes())}`;
+function cardWhoHTML(c,date,btn){ const hm=t=>`${dayKey(t)===dayKey(new Date())&&!c.pre&&!(date instanceof Date&&dayKey(t)!==dayKey(date))?"":esc(fmtMD(t))+" "}${p2(t.getHours())}:${p2(t.getMinutes())}`;
   if(c.status==="none"&&!/재발행/.test(c.msg||"")){   // (12/13) 상태는 미발행인데 사용 이력엔 발행 기록 → 마스터에게 알림 (상태가 서버에 안 올라온 경우)
     const bw=btn?`<div style="margin:2px 0 0">${btn}</div>`:""; if(!isMasterMe()) return bw; const m=cardActFind(c,date,x=>x.at>(c.at||0)); if(!m) return bw; const t=new Date(m.at);
     return `<div class="note" style="margin:2px 0 0;color:var(--neg)" title="${esc(t.toLocaleString("ko-KR"))}">⚠ 사용 이력: <b>${esc(m.name||"")}</b> · ${hm(t)} 발행 요청 — 결과(발행완료 등)가 서버에 안 올라옴 · 중복 발행 주의</div>${bw}`; }
@@ -4934,7 +4934,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-13g";
+const APP_VER="2026-12-13h";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
