@@ -3909,7 +3909,7 @@ function renderPlan(m){
     <p class="sflegend">표시: <i style="background:linear-gradient(225deg,#1A73E8 0 7px,#fff 7px);border:1px solid #ccc"></i>직접 수정한 칸(파란 숫자, 아래 줄은 자동 계산값) <i style="background:#FFFF00"></i>짜투리 파렛트 <i style="box-shadow:inset 0 0 0 3px #F5B800"></i>안전재고 미달(다음 차가 약 1시간 늦으면 결품) <i style="box-shadow:inset 0 0 0 3px #D93025"></i>결품 예상 · 칸에 마우스를 올리면 이유가 나옵니다 · 카톡 이미지에는 표시 안 됨</p>
     ${S.cmpView?"":cardHTML(P)}
     ${S.cmpView?"":hmcHTML(P)}
-    <section class="sec"><h3>카톡 문자 <small>수량이 있는 차수만 넣습니다 · 보내기 전에 직접 고칠 수 있습니다</small></h3>
+    <section class="sec"><h3>카톡 문자 <small>수량이 있는 차수만 넣습니다 · ★ = 작일(주말이면 저번 납품계획)과 회수가 달라진 곳 · 보내기 전에 직접 고칠 수 있습니다</small></h3>
       <textarea id="ktxt" class="ktxt" rows="14" aria-label="카톡 문자">${esc(kakaoText(P))}</textarea>
       <div><button class="btn primary" data-pact="copyText">문자 복사</button></div></section>
     ${(P.alcCalc||[]).map(ac=>alcCalcHTML(P,ac)).join("")}
@@ -4488,17 +4488,23 @@ document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closes
   P.off=(P.off||[]).map(String); P.off=P.off.includes(v)?P.off.filter(x=>x!==v):[...P.off,v]; applyOff(P); P.edited=true; savePlan(); render();
   toast(P.off.includes(v)?`${v} 쉬는 날로 표시 · 맡은 차수를 대신 차량으로 바꿨습니다`:`${v} 다시 운행 · 원래 차량으로 되돌렸습니다`); });
 /* 카톡 문자 */
+// (12/14) 작일 배차 회수: 그 납품처의 지난 ALC 날짜(주말 건너뜀) 배차표(저장된 배차표 > 프로그램 계산)에서 명일 1차 뺀 차수 중 수량 있는 차수 수
+function kakaoPrevN(ds,plan){ try{ const M=getModels(); if(!M||!(plan.date instanceof Date)) return null; const pa=prevAlcFor(ds.key,plan.date); if(!pa||!(pa.date instanceof Date)) return null;
+  const p=M.cust.dates.findIndex(x=>x instanceof Date&&dayKey(x)===dayKey(pa.date)); if(p<0) return null;
+  let dd=null; try{ const sv=LS.get(planKey(p)); if(sv) dd=(JSON.parse(sv).dests||[]).find(x=>x.key===ds.key); }catch(e){}
+  if(!dd){ const P=prevPlanFull(p); dd=P&&P.dests.find(x=>x.key===ds.key); } if(!dd) return null;
+  const n=dd.trips.filter((t,ti)=>!t.next&&dd.rows.some(r=>Number(r.qty[ti])>0)).length; return {n,date:pa.date}; }catch(e){ console.warn("kakaoPrev",e); return null; } }
 function kakaoText(plan){
   const d=plan.date; const out=[`▣${d.getMonth()+1}/${d.getDate()}(${"일월화수목금토"[d.getDay()]}) 배차`,""];
   const K=RULES.kakao||{}; const list=v=>String(v||"").split(/[,，]/).map(x=>x.trim()).filter(Boolean);
   const info=plan.dests.map(ds=>{ const has=ti=>ds.rows.some(r=>Number(r.qty[ti])>0);
     const today=ds.trips.map((t,ti)=>({t,ti})).filter(x=>!x.t.next&&has(x.ti)); const next=ds.trips.map((t,ti)=>({t,ti})).filter(x=>x.t.next&&has(x.ti));
     const rd=RULES.dests.find(r=>r.key===ds.key); const usual=rd?rd.trips.filter(t=>!t.next&&!t.spare).length:today.length;
-    return {ds,today,next,short:(ds.short||ds.name.split("\n")[0]).trim(),usual}; });
+    return {ds,today,next,short:(ds.short||ds.name.split("\n")[0]).trim(),usual,prev:kakaoPrevN(ds,plan)}; });
   list(K.extra).forEach(n=>{ if(!info.some(x=>x.short===n)) info.push({short:n,today:[],next:[],usual:null,extra:true}); });
   const order=(names)=>{ const o=list(names); return info.slice().sort((a,b)=>{ const ia=o.indexOf(a.short), ib=o.indexOf(b.short); return (ia<0?99:ia)-(ib<0?99:ib); }); };
-  // 0회(안 감)이거나 평소 횟수와 다르면 ★ = 변경 사항
-  order(K.head).forEach(x=>{ const n=x.today.length; out.push(`${x.short} ${n}회${n===0||(x.usual!=null&&n!==x.usual)?"★":""}`); }); out.push("");
+  // (12/14) ★ = 작일(그 납품처의 지난 납품계획 날짜) 배차와 회수가 달라진 곳만. 비교할 지난 배차가 없으면 ★ 없음
+  order(K.head).forEach(x=>{ const n=x.today.length; out.push(`${x.short} ${n}회${x.prev&&n!==x.prev.n?"★":""}`); }); out.push("");
   const line=t=>`${t.veh}${t.note?`(${t.note})`:""}${t.star?"★":""}`;
   order(K.body).forEach(x=>{ out.push(`[${x.short}]`);
     if(!x.today.length&&!x.next.length){ out.push("X",""); return; }
@@ -4934,7 +4940,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-13h";
+const APP_VER="2026-12-14a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
