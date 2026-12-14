@@ -87,9 +87,9 @@ button,input,select{font:inherit;color:inherit}
 #splash.sp-load .sp-sub{font-size:clamp(14px,1.5vw,19px)}
 #splash .sp-ld{display:grid;gap:8px;justify-items:center;width:min(70vw,360px);letter-spacing:0}
 #splash .sp-bar{width:100%;height:8px;border-radius:99px;background:rgba(27,42,140,.12);overflow:hidden}
-#splash .sp-bar i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#8DC21F,#29A9E0 60%,#1B2A8C);transition:width .25s ease-out}
-#splash .sp-pl{display:flex;justify-content:space-between;width:100%;font-size:13px;color:#4A5A86}
-#splash .sp-pct{font-variant-numeric:tabular-nums;color:#1B2A8C;font-size:14px}
+#splash .sp-bar i{display:block;height:100%;width:100%;border-radius:inherit;background:linear-gradient(90deg,#8DC21F,#29A9E0 60%,#1B2A8C);transform:scaleX(0);transform-origin:left center;will-change:transform}
+#splash .sp-pl{display:flex;justify-content:space-between;align-items:baseline;width:100%;font-size:14px;color:#4A5A86}
+#splash .sp-pct{font-variant-numeric:tabular-nums;color:#1B2A8C;font-size:22px;font-weight:800}
 #splash.sp-out{animation:spWipe .75s cubic-bezier(.7,0,.3,1) .12s forwards}
 #splash.sp-out .sp-logo{animation:spAway .6s cubic-bezier(.6,0,.9,.4) forwards}
 #splash.sp-out .sp-sub{animation:spSubOut .35s ease-in forwards}
@@ -4901,18 +4901,29 @@ function splash(mode){ /* (12/14aj) 로그인 화면이 뜰 때마다(새로고�
   el.innerHTML=`<svg class="sp-sw" viewBox="0 0 1600 900" preserveAspectRatio="none"><defs><linearGradient id="spG" x1="0" x2="1"><stop offset="0" stop-color="#8DC21F" stop-opacity="0"/><stop offset=".45" stop-color="#8DC21F"/><stop offset="1" stop-color="#C9E86F"/></linearGradient><linearGradient id="spB" x1="0" x2="1"><stop offset="0" stop-color="#29A9E0" stop-opacity="0"/><stop offset=".55" stop-color="#29A9E0"/><stop offset="1" stop-color="#8ADBFA"/></linearGradient></defs>
     <path class="sp-g" d="M-150 760 C 280 380, 720 300, 1020 480 S 1500 640, 1780 400"/><path class="sp-b" d="M-150 560 C 360 740, 820 770, 1160 560 S 1560 250, 1780 300"/><path class="sp-n" d="M-150 260 C 420 150, 960 190, 1780 110"/></svg>
     <div class="sp-logo" style="--lg:url('${SPLASH_LOGO}')"><img src="${SPLASH_LOGO}" alt=""><i class="sp-shine"></i></div><div class="sp-sub">통합 배차 프로그램</div>${load?`<div class="sp-ld"><div class="sp-bar"><i></i></div><div class="sp-pl"><span class="sp-lbl">배차표를 불러오는 중</span><b class="sp-pct">0%</b></div></div>`:""}`;
-  if(load){ el.classList.add("sp-load"); SPLP=0; }
+  if(load){ el.classList.add("sp-load"); SPLP=0; SPLD=0; SPLF=null; lpLoop(); }
   document.body.appendChild(el); let done=false; const t0=Date.now();
   const end=(now)=>{ if(done) return;   // (12/14al) 불러오기 화면은 기다리지 않고 바로 배차표로
     done=true; window.__spEnd=null; el.classList.add("sp-out"); const g=document.getElementById("gate"); if(g){ g.classList.remove("gt-pop"); void g.offsetWidth; g.classList.add("gt-pop"); } setTimeout(()=>{ el.remove(); const i=document.querySelector("#gate #gtName"); if(i) try{ i.focus(); }catch(e){} },load?380:900); };
   const rm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches; const t=setTimeout(()=>end(true),load?90000:(rm?500:2700)); el.onclick=()=>{ clearTimeout(t); end(true); }; if(load) window.__spEnd=end; }
-function splashDone(){ const f=window.__spEnd; if(f){ lp(100,"완료"); f(); } }
+function splashDone(){ const f=window.__spEnd; if(!f) return; lp(100,"완료");   // (12/14ao) 표시 숫자가 100%까지 부드럽게 올라간 뒤 배차표
+  if(document.hidden||!lpOn()){ f(); return; } SPLF=f; setTimeout(()=>{ if(SPLF===f){ SPLF=null; lpDraw(100); f(); } },1200); }
 /* (12/14am) 불러오기 진행도 0~100%: 실제 단계(이 PC 사본·서버 파일 받기·생산계획 읽기·재고 파일 읽기·배차 계산)에 맞춰 올라감 */
-let SPLP=0, SPLT=0;
+let SPLP=0, SPLT=0, SPLD=0, SPLF=null;   // SPLP: 실제 단계 진행도 · SPLD: 화면에 보이는 숫자(매끄럽게 따라감) · SPLF: 100% 되면 닫기
 function lp(p,label){ const el=document.querySelector("#splash.sp-load:not(.sp-out)"); if(!el) return; p=Math.min(100,Math.round(p)); if(p<SPLP) return; SPLP=p;   // 뒤로 가지 않음 (뒤늦은 단계의 글자도 무시)
-  el.querySelector(".sp-bar i").style.width=p+"%"; el.querySelector(".sp-pct").textContent=p+"%"; if(label) el.querySelector(".sp-lbl").textContent=label; }
+  if(label) el.querySelector(".sp-lbl").textContent=label; }
+function lpDraw(v){ const el=document.querySelector("#splash.sp-load"); if(!el) return; const b=el.querySelector(".sp-bar i"), t=el.querySelector(".sp-pct"); if(b) b.style.transform=`scaleX(${v/100})`; if(t) t.textContent=Math.floor(v)+"%"; }
+function lpLoop(){ let last=performance.now();
+  const step=now=>{ const el=document.querySelector("#splash.sp-load:not(.sp-out)"); if(!el) return; const dt=Math.max(0,Math.min(.05,(now-last)/1000)); last=Math.max(last,now);
+    if(SPLD<SPLP) SPLD=Math.min(SPLP,SPLD+Math.min(4,Math.max(70*dt,(SPLP-SPLD)*5*dt)));   // 실제 진행도를 빠르게 따라감 (한 번에 건너뛰지 않음)
+    else if(!SPLF){ const cap=Math.min(97,SPLP+9); if(SPLD<cap) SPLD=Math.min(cap,SPLD+4*dt*(1-(SPLD-SPLP)/10)); }   // 다음 단계를 기다리는 동안에도 조금씩 (멈춘 것처럼 안 보이게)
+    lpDraw(SPLD);
+    if(SPLF&&SPLD>=100){ const f=SPLF; SPLF=null; f(); return; }
+    requestAnimationFrame(step); };
+  requestAnimationFrame(step); }
 function lpOn(){ return !!document.querySelector("#splash.sp-load:not(.sp-out)"); }
 async function lpTick(force){ if(!lpOn()) return; const now=Date.now(); if(!force&&now-SPLT<120) return; SPLT=now;   // 화면에 숫자가 그려지도록 잠깐 양보
+  if(force&&!document.hidden){ const t0=Date.now(); while(lpOn()&&SPLD<SPLP-1&&Date.now()-t0<500) await new Promise(r=>{ let ok=false; const go=()=>{ if(!ok){ ok=true; r(); } }; requestAnimationFrame(go); setTimeout(go,40); }); }   // 무거운 계산 전에 숫자가 따라오게 (최대 0.5초)
   await new Promise(r=>{ if(document.hidden) return setTimeout(r,0); let ok=false; const go=()=>{ if(!ok){ ok=true; setTimeout(r,0); } }; requestAnimationFrame(go); setTimeout(go,50); }); }
 function showGate(msg){ splash(); let g=document.getElementById("gate"); if(!g){ g=document.createElement("div"); g.id="gate"; g.className="gate"; document.body.appendChild(g); }
   g.hidden=false; document.body.classList.add("gated"); g.innerHTML=gateHTML(); applyTheme(curTheme());
@@ -5150,7 +5161,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14an";
+const APP_VER="2026-12-14ao";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5256,7 +5267,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14an";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ao";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
