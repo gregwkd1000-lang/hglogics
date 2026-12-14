@@ -181,6 +181,7 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 .gres .grp h4{margin:0 0 6px;font-size:13px;display:flex;gap:8px;align-items:center}
 
 /* toast & dialog */
+.toast.big{font-size:18px;font-weight:600;padding:14px 26px;background:#137333;color:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.25);bottom:calc(40px + env(safe-area-inset-bottom,0px))}.toast.big.warn{background:#B3261E}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:var(--r);font-size:13px;z-index:20;max-width:calc(100% - 32px)}
 .toast.batch{max-height:50vh;overflow:auto;width:min(640px,calc(100% - 32px))}.toast.batch ul{margin:6px 0 8px;padding-left:18px}.toast.batch li{margin:2px 0}.toast.batch .btn{color:inherit;border-color:currentColor}
 .overlay{position:fixed;inset:0;background:rgba(10,15,20,.45);display:grid;place-items:center;z-index:30;padding:16px}
@@ -593,8 +594,8 @@ function bufToB64(buf){ const u=new Uint8Array(buf); let s=""; for(let i=0;i<u.l
 function b64ToBuf(b){ const s=atob(b); const u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u.buffer; }
 function srvFail(e){ console.error(e); SRV.online=false; if(typeof toast==="function") toast("서버에 저장하지 못했습니다. 인터넷 연결을 확인해 주세요",5000); }
 /* 공유 저장: 이 브라우저에 바로 쓰고, 서버에는 0.8초 모아서 보냄 */
-function shareSet(k,v,done){ LS.set(k,v); if(!srvCanWrite()){ if(done) done(false,"local"); return; } clearTimeout(SRV.timers[k]);   // done(ok): 서버 저장 결과 (12/14l)
-  SRV.timers[k]=setTimeout(async()=>{ delete SRV.timers[k]; try{ const j=await api("setState",{key:k,value:v}); if(j.ok&&j.at) SRV.st[k]=j.at; else if(!j.ok) srvFail(j.error); if(done) done(!!j.ok); }catch(e){ srvFail(e); if(done) done(false); } },800); }
+function shareSet(k,v,done,now){ LS.set(k,v); if(!srvCanWrite()){ if(done) done(false,"local"); return; } clearTimeout(SRV.timers[k]);   // done(ok): 서버 저장 결과 (12/14l)
+  SRV.timers[k]=setTimeout(async()=>{ delete SRV.timers[k]; try{ const j=await api("setState",{key:k,value:v}); if(j.ok&&j.at) SRV.st[k]=j.at; else if(!j.ok) srvFail(j.error); if(done) done(!!j.ok); }catch(e){ srvFail(e); if(done) done(false); } },now?0:800); }
 function shareDel(k){ try{ localStorage.removeItem(k); }catch(e){} if(!srvCanWrite()) return; clearTimeout(SRV.timers[k]); delete SRV.st[k];
   api("delState",{key:k}).catch(srvFail); }
 /* 저장된 배차 수정본 지우기 (규칙·생산계획이 바뀌어 다시 계산할 때). local=true 면 이 브라우저 사본만 */
@@ -2067,7 +2068,7 @@ function setActive(rec,book){
   render();
 }
 let toastT;
-function toast(msg,ms=2600){ const h=document.getElementById("toastHost"); h.innerHTML=`<div class="toast" role="status">${esc(msg)}</div>`; clearTimeout(toastT); toastT=setTimeout(()=>h.innerHTML="",ms); }
+function toast(msg,ms=2600,cls){ const h=document.getElementById("toastHost"); h.innerHTML=`<div class="toast${cls?" "+cls:""}" role="status">${esc(msg)}</div>`; clearTimeout(toastT); toastT=setTimeout(()=>h.innerHTML="",ms); }
 function confirmBox(msg,okLabel){ return new Promise(res=>{ const h=document.getElementById("dlgHost");
   h.innerHTML=`<div class="overlay"><div class="dialog" role="dialog" aria-modal="true"><p>${esc(msg)}</p><div class="acts"><button class="btn" id="dNo">취소</button><button class="btn primary" id="dYes">${esc(okLabel)}</button></div></div></div>`;
   const done=v=>{h.innerHTML="";res(v)}; h.querySelector("#dNo").onclick=()=>done(false); h.querySelector("#dYes").onclick=()=>done(true); h.querySelector("#dYes").focus(); }); }
@@ -3399,7 +3400,8 @@ function mwhySel(ac,P,x,mw,D){ const k=mwKey(x.c,x.col); const v=mw[k]||{}; cons
 function mwhySet(id,patch){ const [dk,day,k,a,b,pn]=id.split("~"); const key=mwLS(dk,day); const mw=mwhyGet(dk,day);
   const cur=Object.assign({},mw[k]||{},patch,{p:Number(a),q:Number(b),pn,by:AUTH.me&&AUTH.me.name||"",at:Date.now()}); if(!cur.w&&!cur.m) delete mw[k]; else mw[k]=cur;
   const what=patch.w!=null?(patch.w?`이유 '${patch.w}'`:"이유 지움"):"메모";   // (12/14l) 고를 때마다 저장 결과 안내
-  shareSet(key,JSON.stringify(mw),(ok,why)=>{ if(ok) toast(`✅ 저장되었습니다 · ${pn||""} ${what}`,3500); else if(why==="local") toast(`이 PC에 저장되었습니다 · ${what} (서버 연결이 안 돼 서버에는 아직 안 올라감)`,5000); }); }
+  toast(`✅ 저장되었습니다 · ${pn||""} ${what}`,3000,"big");   // (12/14r) 고르자마자 크게 안내 (이 PC에는 이미 저장됨) · 서버는 바로 보냄
+  shareSet(key,JSON.stringify(mw),(ok,why)=>{ if(ok) return; toast(why==="local"?`⚠ 이 PC에만 저장되었습니다 · ${what} (서버 연결이 안 돼 서버에는 아직 안 올라감)`:`⚠ 서버 저장에 실패했습니다 · ${what} — 다시 골라 주세요`,6000,"big warn"); },true); }
 function cmpHTML(P){ const acs=cmpAcs(P);
   if(!acs.length) return `<p class="note">이 날짜에 관리자 납품계획 파일이 올라온 납품처가 없습니다.</p>`;
   let allCell=0, allSame=0; const parts=acs.map(ac=>{ const D=cmpData(P,ac); const nm=esc(String(ac.d.short||ac.d.name||ac.d.key).replace(/\n/g," "));
@@ -5001,7 +5003,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14q";
+const APP_VER="2026-12-14r";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5066,7 +5068,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14q";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14r";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
