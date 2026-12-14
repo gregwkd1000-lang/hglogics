@@ -81,7 +81,14 @@ button,input,select{font:inherit;color:inherit}
 .tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
 .tab .n{font-family:var(--mono);font-size:11px;color:var(--faint);margin-left:5px;font-weight:400}
 .tab.hiddensheet{font-style:italic}
-.tabsep{width:1px;background:var(--line);margin:8px 6px}
+.tabsep{width:2px;background:var(--line-strong,#b9c3ce);margin:6px 6px;border-radius:2px;flex:0 0 auto}
+/* (12/14z) 탭마다 구분선 + 묶음별 색 (프로그램 탭 파랑 · 엑셀 시트 탭 초록 · 숨김 시트·업로드 이력 회색) */
+.tabs .tab{position:relative;border-radius:6px 6px 0 0;--tg:#5f6b7a}
+.tabs .tab+.tab::before{content:"";position:absolute;left:-2px;top:9px;bottom:10px;width:1px;background:color-mix(in srgb,var(--tg) 45%,transparent)}
+.tabs .tab.tg1{--tg:#2B6CB0}.tabs .tab.tg2{--tg:#2F855A}.tabs .tab.tg3{--tg:#6B7280}
+.tabs .tab[class*="tg"]{background:color-mix(in srgb,var(--tg) 7%,transparent);color:color-mix(in srgb,var(--tg) 80%,var(--fg))}
+.tabs .tab[class*="tg"]:hover{background:color-mix(in srgb,var(--tg) 14%,transparent);color:var(--tg)}
+.tabs .tab[class*="tg"][aria-selected="true"]{background:color-mix(in srgb,var(--tg) 18%,transparent);color:var(--tg);border-bottom-color:var(--tg)}
 
 main{flex:1;min-height:0;display:flex;flex-direction:column}
 
@@ -1513,10 +1520,11 @@ function analyze(book){
 }
 
 /* ---------- 렌더: 탭 ---------- */
+function tabTint(t){ let g=1; [...t.children].forEach(el=>{ if(el.classList.contains("tabsep")) g++; else if(el.classList.contains("tab")) el.classList.add("tg"+Math.min(g,3)); }); }   // (12/14z) 구분선(|) 사이 묶음별 색
 function renderTabs(){
   const t=document.getElementById("tabs");
   if(!S.book&&!S.diff){ t.innerHTML=""; return; }
-  if(!S.book){ t.innerHTML=`<button class="tab" role="tab" data-v="diff" aria-selected="${S.view==="diff"}">재고 오차<span class="n">${S.diff.rows.length}</span></button><button class="tab" role="tab" data-v="hist" aria-selected="${S.view==="hist"}">업로드 이력</button>`; return; }
+  if(!S.book){ setTimeout(()=>tabTint(t),0); t.innerHTML=`<button class="tab" role="tab" data-v="diff" aria-selected="${S.view==="diff"}">재고 오차<span class="n">${S.diff.rows.length}</span></button><button class="tab" role="tab" data-v="hist" aria-selected="${S.view==="hist"}">업로드 이력</button>`; return; }
   const vis=S.book.sheets.filter(s=>!s.hidden), hid=S.book.sheets.filter(s=>s.hidden);
   let h=`<button class="tab" role="tab" data-v="fcst" aria-selected="${S.view==="fcst"}" title="고객사별 시각(2시간 단위) 예상 재고">예상재고</button><button class="tab" role="tab" data-v="plan" aria-selected="${S.view==="plan"}">자동 배차</button><button class="tab" role="tab" data-v="rules" aria-selected="${S.view==="rules"}">배차 규칙</button><button class="tab" role="tab" data-v="dash" aria-selected="${S.view==="dash"}">대시보드</button><button class="tab" role="tab" data-v="diff" aria-selected="${S.view==="diff"}">재고 오차${S.diff?`<span class="n">${S.diff.rows.length}</span>`:""}</button><span class="tabsep" aria-hidden="true"></span>`;
   h+=vis.map(s=>`<button class="tab" role="tab" data-v="s:${esc(s.name)}" aria-selected="${S.view==="s:"+s.name}">${esc(s.name)}<span class="n">${bodyCount(s)}</span></button>`).join("");
@@ -1526,7 +1534,7 @@ function renderTabs(){
     h+=`<button class="tab" data-act="toggleHiddenSheets" title="엑셀에서 숨김 처리된 시트">${S.showHiddenSheets?"숨김 시트 접기":`숨김 시트 ${hid.length}`}</button>`;
   }
   h+=`<span class="tabsep" aria-hidden="true"></span><button class="tab" role="tab" data-v="hist" aria-selected="${S.view==="hist"}">업로드 이력</button>`;
-  t.innerHTML=h;
+  t.innerHTML=h; tabTint(t);
   const sel=t.querySelector('[aria-selected="true"]'); if(sel) sel.scrollIntoView({block:"nearest",inline:"nearest"});
 }
 function bodyCount(s){ if(!s.cfg) return 0; let n=0; for(let r=s.cfg.head;r<s.R;r++) if(s.rowUse[r]) n++; return n; }
@@ -5020,7 +5028,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14y";
+const APP_VER="2026-12-14z";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5121,7 +5129,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14y";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14z";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
