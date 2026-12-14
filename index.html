@@ -1510,14 +1510,18 @@ function bodyCount(s){ if(!s.cfg) return 0; let n=0; for(let r=s.cfg.head;r<s.R;
 /* ---------- 렌더: 메인 ---------- */
 // 다시 그릴 때 화면 위치 유지 (차량·시각·수량을 바꿔도 맨 위로 튀지 않게): 스크롤되는 영역을 id·클래스로 기억했다가 되돌림
 function scrollKeys(){ const seen={}; const out=[]; document.querySelectorAll("body *").forEach(e=>{ if(!(e.scrollTop>0||e.scrollLeft>0)) return; const k=(e.id?"#"+e.id:"")+"."+String(e.className||"").trim(); seen[k]=(seen[k]||0)+1; out.push({k,n:seen[k],t:e.scrollTop,l:e.scrollLeft}); }); return out; }
+// (12/14k) 고친 칸 기준으로 화면 고정: ▽△·수량을 바꾸면 위쪽 안내(수정 내역 등) 높이가 바뀌어 표가 위아래로 튀던 문제 → 그 칸이 화면에서 같은 자리에 있게 맞춤
+const scrollBox=el=>{ for(let n=el&&el.parentElement;n&&n!==document.body;n=n.parentElement){ if(n.scrollHeight>n.clientHeight+2&&/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n; } return null; };
 function render(){
+  const anc=S.anchorSel; S.anchorSel=null; const a0=anc?document.querySelector(anc):null; const at0=a0?a0.getBoundingClientRect().top:null;
   const y=window.scrollY, saved=scrollKeys(); const m=document.getElementById("main");
   if(m) m.style.minHeight=m.offsetHeight+"px";
   try{ renderInner(); if(typeof mselBar==="function") mselBar(); const idb=document.getElementById("invDlBtn"); if(idb) idb.hidden=!(S.book&&S.active&&S.book.byName["출고 상세"]); if(typeof applyRoleLocks==="function") applyRoleLocks(); if(S.book&&typeof scheduleSnap==="function") scheduleSnap(); } finally{
     if(m) m.style.minHeight="";
     const seen={}; const els={}; document.querySelectorAll("body *").forEach(e=>{ const k=(e.id?"#"+e.id:"")+"."+String(e.className||"").trim(); seen[k]=(seen[k]||0)+1; (els[k]=els[k]||[]).push(e); });
     saved.forEach(x=>{ const e=(els[x.k]||[])[x.n-1]; if(e){ e.scrollTop=x.t; e.scrollLeft=x.l; } });
-    window.scrollTo(0,y); }
+    window.scrollTo(0,y);
+    if(at0!=null){ const a1=document.querySelector(anc); if(a1){ const d=a1.getBoundingClientRect().top-at0; if(Math.abs(d)>1){ const sb=scrollBox(a1); if(sb) sb.scrollTop+=d; else window.scrollBy(0,d); } } } }
   if(S.formView&&S.view==="plan"&&document.querySelector("[data-pform],[data-pcmp]")) setTimeout(()=>fillForms().catch(e=>console.warn("forms",e)),0);
 }
 function renderInner(){
@@ -4449,7 +4453,7 @@ function rulesChanged(){ saveRules(); S.plan=null; }
 document.addEventListener("click",e=>{ const el=e.target.closest&&e.target.closest("[data-pdn],[data-pup]"); if(!el||el.disabled||!S.plan) return;
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 고칠 수 없습니다"); return; }
   const up=el.dataset.pup!=null; const [d,r,t]=(up?el.dataset.pup:el.dataset.pdn).split(".").map(Number); const row=S.plan.dests[d]&&S.plan.dests[d].rows[r]; if(!row) return;
-  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; row.qty[t]=up?q+u:Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"qty",q,row.qty[t]); render();
+  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; row.qty[t]=up?q+u:Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"qty",q,row.qty[t]); S.anchorSel=`[data-${up?"pup":"pdn"}="${d}.${r}.${t}"]`; render();
   toast(`${row.pn} ${S.plan.dests[d].trips[t].label}: 1파렛트(${u}개) ${up?"올림":"내림"} · ${q} → ${row.qty[t]}개`); });
 document.addEventListener("change",e=>{
   const el=e.target;
@@ -4457,12 +4461,12 @@ document.addEventListener("change",e=>{
     // 규칙의 목표·사용량이 바뀌면 수량을 다시 계산
     if(/\.(target|usage|method|cover1|nextSlots|nextCover|alcMode|fillFirst|levelAll|evenSpread|clearRest|prefill|smallTrip|fillAfter|nextRoundDown|keepBuffer|spare|cover|alc|pn|maxPal|cap|showEmpty|fillTrucks|alcSrc|alcTag|jitT|smallTh|smallKeep|balance|balanceOn|firstPlusOne|oneBefore|stop|maxKeep|scarceDown|mergeLast|spareHabit|spareHabitMin|askPal|firstTol|firstLightN|spareAuto|evenLate)$/.test(el.dataset.r)){ clearPlans(); }
     rulesChanged(); if(S.view==="plan") render(); else if(/\.(t\.\d+\.veh|order|name|method|alcMode)$|^v\./.test(el.dataset.r)) render(); return; }
-  if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); const q0=Number(S.plan.dests[d].rows[r].qty[t])||0; S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); S.plan.edited=true; savePlan(); logEdit(d,r,t); if(q0!==S.plan.dests[d].rows[r].qty[t]) chgCell(d,r,t,"qty",q0,S.plan.dests[d].rows[r].qty[t]); render(); return; }
+  if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); const q0=Number(S.plan.dests[d].rows[r].qty[t])||0; S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); S.plan.edited=true; savePlan(); logEdit(d,r,t); if(q0!==S.plan.dests[d].rows[r].qty[t]) chgCell(d,r,t,"qty",q0,S.plan.dests[d].rows[r].qty[t]); S.anchorSel=`[data-q="${el.dataset.q}"]`; render(); return; }
   if(el.dataset.mwhy!=null){ mwhySet(el.dataset.mwhy,{w:el.value}); render(); return; }
   if(el.dataset.mwhym!=null){ mwhySet(el.dataset.mwhym,{m:el.value.trim()}); return; }
-  if(el.dataset.why && S.plan){ const [d,r,t]=el.dataset.why.split(".").map(Number); const row=S.plan.dests[d].rows[r]; row.why=row.why||{}; const w0=row.why[t]||""; row.why[t]=el.value; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"why",w0,el.value,{q:Number(row.qty[t])||0}); render(); return; }
+  if(el.dataset.why && S.plan){ const [d,r,t]=el.dataset.why.split(".").map(Number); const row=S.plan.dests[d].rows[r]; row.why=row.why||{}; const w0=row.why[t]||""; row.why[t]=el.value; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"why",w0,el.value,{q:Number(row.qty[t])||0}); S.anchorSel=`[data-why="${el.dataset.why}"]`; render(); return; }
   if(el.dataset.addrow!=null&&el.value){ S.showRow=S.showRow||{}; S.showRow[el.value]=true; render(); return; }
-  if(el.dataset.pt && S.plan){ const [d,t,k]=el.dataset.pt.split("."); const D=S.plan.dests[+d]; const v0=D.trips[+t][k]; D.trips[+t][k]=el.value; S.plan.edited=true; savePlan(); if(String(v0||"")!==String(el.value||"")) chgLog({dest:String(D.short||D.key||D.name).replace(/\n/g," "),item:"",trip:D.trips[+t].label,kind:k==="veh"?"veh":k==="time"?"time":k,from:v0||"",to:el.value}); render(); return; }
+  if(el.dataset.pt && S.plan){ const [d,t,k]=el.dataset.pt.split("."); const D=S.plan.dests[+d]; const v0=D.trips[+t][k]; D.trips[+t][k]=el.value; S.plan.edited=true; savePlan(); if(String(v0||"")!==String(el.value||"")) chgLog({dest:String(D.short||D.key||D.name).replace(/\n/g," "),item:"",trip:D.trips[+t].label,kind:k==="veh"?"veh":k==="time"?"time":k,from:v0||"",to:el.value}); S.anchorSel=`[data-pt="${el.dataset.pt}"]`; render(); return; }
   if(el.id==="pdate"){ S.cmpView=false; if(el.value==="today"){ S.planToday=true; S.planDi=null; } else { S.planToday=false; S.planDi=Number(el.value); } S.plan=null; render(); }
 });
 document.addEventListener("click",async e=>{
@@ -4973,7 +4977,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14j";
+const APP_VER="2026-12-14k";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
