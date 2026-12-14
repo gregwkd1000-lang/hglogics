@@ -432,6 +432,11 @@ body.gated>header,body.gated>main{display:none}
 .gatebox input{width:100%;box-sizing:border-box;font:inherit;font-size:17px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;margin:5px 0;background:var(--surface);color:var(--fg)}
 .gatebox .gterr{color:var(--neg);font-weight:700}
 .gatebox #gtGo{width:100%;padding:12px;font-size:16px;margin-top:4px}
+#practiceBar{position:sticky;top:0;z-index:70;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;background:#F59E0B;color:#1a1a1a;font-size:13.5px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#practiceBar .btn{background:#fff;border-color:#B45309;color:#7C2D12;font-weight:600}
+.btn.practice{background:#FEF3C7;border-color:#F59E0B;color:#92400E}.btn.practiceon{background:#F59E0B;border-color:#B45309;color:#1a1a1a;font-weight:600}
+.cmplegend{display:block}.cmplegend .lgtop{display:block;margin-bottom:4px}.cmplegend .lggrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px}.cmplegend .lggrid>span{line-height:1.55}   /* (12/14af) 비교 색 설명 2색씩 한 줄 */
+@media (max-width:760px){.cmplegend .lggrid{grid-template-columns:1fr}}
 .rolebar{margin:12px 0 0;padding:9px 12px;border-radius:var(--r);background:var(--surface-2);border:1px solid var(--line);font-size:13px}
 #main .locked{opacity:.55;cursor:not-allowed}
 .memdlg{max-width:640px;width:calc(100vw - 32px)}
@@ -573,6 +578,21 @@ const ALCC={db:null,ver:"",
       ids.forEach(id=>{ const r=st.get(String(id)); r.onsuccess=()=>{ if(r.result) m.set(String(id),r.result); if(--n===0) res(m); }; r.onerror=()=>{ if(--n===0) res(m); }; }); }catch(e){ res(m); } }); },
   keys(){ return new Promise(res=>{ if(!ALCC.db) return res([]); try{ const r=ALCC.db.transaction("p","readonly").objectStore("p").getAllKeys(); r.onsuccess=()=>res((r.result||[]).map(String)); r.onerror=()=>res([]); }catch(e){ res([]); } }); } };
 const LS = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
+/* (12/14ae) 연습 모드(조회 권한): 무엇을 고쳐도 서버에도, 이 PC(localStorage·엑셀 사본)에도 저장되지 않는다. 메모리에만 두고, 끄거나 새로고침하면 원래대로 */
+const PRACTICE={on:false,mem:new Map()};
+function practiceStart(){ if(PRACTICE.on) return; PRACTICE.on=true; const P=Storage.prototype, g=P.getItem, st=P.setItem, rm=P.removeItem;
+  P.getItem=function(k){ if(PRACTICE.on&&this===window.localStorage&&PRACTICE.mem.has(String(k))) return PRACTICE.mem.get(String(k)); return g.call(this,k); };
+  P.setItem=function(k,v){ if(PRACTICE.on&&this===window.localStorage){ PRACTICE.mem.set(String(k),String(v)); return; } return st.call(this,k,v); };
+  P.removeItem=function(k){ if(PRACTICE.on&&this===window.localStorage){ PRACTICE.mem.set(String(k),null); return; } return rm.call(this,k); }; }
+function lsKeys(){ const K=new Set(Object.keys(localStorage)); PRACTICE.mem.forEach((v,k)=>{ if(v==null) K.delete(k); else K.add(k); }); return [...K]; }
+function practiceBar(){ let el=document.getElementById("practiceBar"); if(!PRACTICE.on){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement("div"); el.id="practiceBar"; el.setAttribute("role","status"); document.body.prepend(el); }
+  el.innerHTML=`🧪 <b>연습 모드</b> — 여기서 고친 내용은 서버에도, 이 PC에도 저장되지 않습니다. 현대차 납품카드 발행·출력과 엑셀 업로드는 막혀 있습니다. <button class="btn sm" id="practiceEnd" type="button">연습 끝내기 (원래대로)</button>`;
+  el.querySelector("#practiceEnd").onclick=practiceEnd; }
+async function practiceEnd(){ if(!(await confirmBox("연습 모드를 끝낼까요? 연습하며 고친 내용은 모두 사라지고 원래 배차로 돌아갑니다.","연습 끝내기"))) return; PRACTICE.on=false; location.reload(); }
+async function practiceAsk(){ if(PRACTICE.on) return practiceEnd();
+  if(!(await confirmBox("연습 모드를 켤까요? 배차표 수량·차량·규칙 등을 마음대로 고쳐 볼 수 있지만, 아무것도 실제로 저장·반영되지 않습니다. 현대차 납품카드 발행·출력과 엑셀 업로드는 막힙니다. 끝내거나 새로고침하면 원래대로 돌아갑니다.","연습 모드 켜기"))) return;
+  practiceStart(); practiceBar(); renderWho(); S.plan=null; render(); toast("🧪 연습 모드를 켰습니다 · 무엇을 고쳐도 실제로 반영되지 않습니다",4000,"big"); }
 /* ---------- 공유 서버 (깃허브 웹사이트용 · config.js 의 DISPATCH_API 가 있으면 켜짐) ----------
    회원·올린 엑셀·배차 규칙·수정한 배차·고친 이유를 구글 Apps Script 서버에 저장해 모두가 같은 화면을 봄.
    이 브라우저의 IndexedDB·localStorage 는 빠르게 열기 위한 사본(캐시)으로만 씀. */
@@ -583,14 +603,15 @@ try{ const l=JSON.parse(localStorage.getItem("dispatch.login")||"null"); if(USE_
 function devName(){ try{ const u=navigator.userAgent||""; const os=/Windows/.test(u)?"Windows":/Android/.test(u)?"안드로이드":/iPhone|iPad/.test(u)?"아이폰·아이패드":/Mac OS X/.test(u)?"맥":/Linux/.test(u)?"리눅스":"기타";
     const m=u.match(/Edg\/(\d+)/)?["엣지",u.match(/Edg\/(\d+)/)[1]]:u.match(/Whale\/(\d+)/)?["웨일",u.match(/Whale\/(\d+)/)[1]]:u.match(/SamsungBrowser\/(\d+)/)?["삼성 인터넷",u.match(/SamsungBrowser\/(\d+)/)[1]]:u.match(/Chrome\/(\d+)/)?["크롬",u.match(/Chrome\/(\d+)/)[1]]:u.match(/Version\/(\d+).*Safari/)?["사파리",u.match(/Version\/(\d+)/)[1]]:u.match(/Firefox\/(\d+)/)?["파이어폭스",u.match(/Firefox\/(\d+)/)[1]]:["브라우저",""];
     return `${os} · ${m[0]}${m[1]?" "+m[1]:""} · ${location.hostname||"파일"}`; }catch(e){ return ""; } }
-async function api(action,body){ if(action==="auth"||action==="initAdmin"||action==="me") body=Object.assign({agent:devName()},body||{});   // (12/9) 로그인 이력: 어떤 기기·브라우저로 들어왔는지
+async function api(action,body){ if(PRACTICE.on&&!["status","me","getStates","listFiles","getFile","getFiles","stamp","listUsers","actLogRead","loginLog","checkPw","logout"].includes(action)) return {ok:true,at:Date.now(),practice:true};   // (12/14ae) 연습 중 서버 쓰기는 하지 않음
+  if(action==="auth"||action==="initAdmin"||action==="me") body=Object.assign({agent:devName()},body||{});   // (12/9) 로그인 이력: 어떤 기기·브라우저로 들어왔는지
   const r=await fetch(API,{method:"POST",body:JSON.stringify(Object.assign({},body||{},{action,token:SRV.token}))});
   if(!r.ok) throw new Error("HTTP "+r.status); const j=await r.json(); SRV.online=true;
   if(j&&!j.ok&&j.error==="auth"&&!["auth","initAdmin","status","me"].includes(action)&&typeof srvExpired==="function") srvExpired();
   return j; }
 /* (12/9) 사용 이력: 어느 탭에 들어가고 어떤 버튼을 눌렀는지 → 서버 actlog 시트 (보기는 마스터만). 몇 초씩 모아서 한 번에 보냄 */
 var ACT={q:[],t:null,busy:false};
-function actLog(kind,what){ try{ if(typeof AUTH==="undefined"||!AUTH.me) return; const rec={at:Date.now(),kind:String(kind||""),what:String(what||"").slice(0,300)};
+function actLog(kind,what){ try{ if(typeof AUTH==="undefined"||!AUTH.me||PRACTICE.on) return; const rec={at:Date.now(),kind:String(kind||""),what:String(what||"").slice(0,300)};
     if(!USE_API){ const a=JSON.parse(localStorage.getItem("dispatch.actlog")||"[]"); a.push(Object.assign({name:AUTH.me.name,role:AUTH.me.role,device:devName()},rec)); const cut=Date.now()-30*864e5; localStorage.setItem("dispatch.actlog",JSON.stringify(a.filter(x=>x.at>=cut).slice(-3000))); return; }
     ACT.q.push(rec); clearTimeout(ACT.t); ACT.t=setTimeout(actFlush,3000); }catch(e){ console.warn("actlog",e); } }
 function actPending(){ try{ return JSON.parse(localStorage.getItem("dispatch.actq")||"[]"); }catch(e){ return []; } }
@@ -611,7 +632,7 @@ function shareSet(k,v,done,now){ LS.set(k,v); if(!srvCanWrite()){ if(done) done(
 function shareDel(k){ try{ localStorage.removeItem(k); }catch(e){} if(!srvCanWrite()) return; clearTimeout(SRV.timers[k]); delete SRV.st[k];
   api("delState",{key:k}).catch(srvFail); }
 /* 저장된 배차 수정본 지우기 (규칙·생산계획이 바뀌어 다시 계산할 때). local=true 면 이 브라우저 사본만 */
-function clearPlans(local){ try{ Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")).forEach(k=>localStorage.removeItem(k)); }catch(_){}
+function clearPlans(local){ try{ lsKeys().filter(k=>k.startsWith("dispatch.plan.")).forEach(k=>localStorage.removeItem(k)); }catch(_){}
   if(local||!srvCanWrite()) return; Object.keys(SRV.st).filter(k=>k.startsWith("dispatch.plan.")).forEach(k=>{ delete SRV.st[k]; clearTimeout(SRV.timers[k]); });
   api("delStates",{prefix:"dispatch.plan."}).catch(srvFail); }
 /* 엑셀 파일: 서버 목록이 기준, 내려받은 파일은 IndexedDB 에 사본
@@ -700,7 +721,7 @@ const PULL_PFX=["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispat
 const pullKey=k=>PULL_PFX.some(p=>String(k).startsWith(p));   // (12/13) 1분 확인은 이 프로그램이 받아 쓰는 키만 비교 (dispatch.masters 등 때문에 매분 다시 받던 것 막음)
 async function srvPullStates(){ const j=await api("getStates",{prefixes:PULL_PFX,...recentArgs()}); if(!j.ok) throw new Error(j.error);
   const st=j.states||{}; let rulesChanged=false, edits=false, changed=false;
-  Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]&&stWin(k,0,j)).forEach(k=>{ localStorage.removeItem(k); changed=true; });   // (12/13) 최근 35일 밖 저장본은 서버가 안 보내므로 지우지 않음
+  lsKeys().filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]&&stWin(k,0,j)).forEach(k=>{ localStorage.removeItem(k); changed=true; });   // (12/13) 최근 35일 밖 저장본은 서버가 안 보내므로 지우지 않음
   Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return; const old=LS.get(k);
     if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor"||k==="dispatch.cardOdd"||k.startsWith("dispatch.mwhy.")) LS.set(k,v);
     else if(k.startsWith("dispatch.cards.")) cardMerge(k,v);
@@ -1952,6 +1973,7 @@ function renderSearch(m,q){
 let BATCH=null, UPSEQ=0;
 function note(msg,ms){ if(BATCH) BATCH.push(msg); else toast(msg,ms); }
 async function handleFiles(list){
+  if(PRACTICE.on){ toast("🧪 연습 모드에서는 엑셀을 올릴 수 없습니다 (연습 끝내기 후 관리자에게 요청)",5000,"big warn"); return; }
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 업로드할 수 없습니다"); return; }
   const files=[...(list||[])].filter(Boolean); if(!files.length) return;
   actLog("엑셀 업로드",files.map(f=>f.name).join(", "));
@@ -3116,7 +3138,7 @@ function draftDiff(P){ const k=planKey(P.di); let base=null; try{ const sv=LS.ge
   return {list:out,hasBase:!!base}; }
 async function planSave(){ const P=S.plan; if(!P) return; const k=planKey(P.di); const v=LS.get(DRAFT(k)); if(!v) return;
   const dd=draftDiff(P);
-  if(!await confirmDlg("수정한 배차를 저장할까요?",`<p style="margin:0 0 6px">${fmtMD(P.date)} 배차에서 ${dd.hasBase?"마지막 저장본":"자동 계산"}과 달라지는 <b>${dd.list.length}건</b>입니다. 확인을 누르면 그날 배차로 저장되어 모두에게 반영됩니다.</p>${dd.list.length?`<ul style="margin:4px 0;padding-left:18px;font-size:13px">${dd.list.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`:`<p class="note">바뀐 칸이 없습니다.</p>`}`,"확인","취소")) return;
+  if(!await confirmDlg("수정한 배차를 저장할까요?",`<p style="margin:0 0 6px">${fmtMD(P.date)} 배차에서 ${dd.hasBase?"마지막 저장본":"자동 계산"}과 달라지는 <b>${dd.list.length}건</b>입니다. ${PRACTICE.on?"<b>🧪 연습 모드라 확인을 눌러도 실제로는 저장되지 않습니다.</b>":"확인을 누르면 그날 배차로 저장되어 모두에게 반영됩니다."}</p>${dd.list.length?`<ul style="margin:4px 0;padding-left:18px;font-size:13px">${dd.list.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`:`<p class="note">바뀐 칸이 없습니다.</p>`}`,"확인","취소")) return;
   const L=editList(P); shareSet(k,v); try{ localStorage.removeItem(DRAFT(k)); }catch(e){}
   chgLog({dest:"전체",item:"",trip:"",kind:"save",n:L.length,list:L.map(w=>w.t),snap:v}); S.plan=null; render(); toast(`손으로 고친 배차를 저장했습니다 (${L.length}칸) · 모두에게 반영됩니다`,4000); }
 async function planDiscard(){ const P=S.plan; if(!P) return; const k=planKey(P.di);
@@ -3471,7 +3493,7 @@ function cmpHTML(P){ const acs=cmpAcs(P);
       <div class="cmpflex">${mk("p")}${mk("m")}</div>
       ${diffs.length?(()=>{ const mw=mwhyGet(ac.d.key,P.date); const nAns=diffs.filter(x=>(mw[mwKey(x.c,x.col)]||{}).w).length; return `<details class="cmplist" open><summary>다른 점 ${diffs.length}개 목록 (관리자 − 프로그램) <span class="mwhy note">· 관리자가 이렇게 한 이유 ${nAns}/${diffs.length}개 고름</span></summary><ul>${diffs.map(x=>`<li>${esc(x.c)} ${esc(D.pnOf[x.c]||"")} · ${lbl(x.col)}: 프로그램 ${fmtN(x.a)} → 관리자 ${fmtN(x.b)} (<b style="color:${bdRow[x.c]?"#7E3FBF":mvRow[x.c]?"#1E8E3E":x.a>x.b?"#D92D20":"#1D6FD8"}">${bdRow[x.c]?`차수 배분 다름: 프로그램 ${Math.ceil(x.a/bdRow[x.c])}파렛트 / 관리자 ${Math.ceil(x.b/bdRow[x.c])}파렛트`:mvRow[x.c]?(()=>{ const c=x.c; const others=D.cols.filter(col=>x.a>x.b?D.mVal(c,col)>D.pVal(c,col):D.pVal(c,col)>D.mVal(c,col)).map(lbl).join("·"); return x.a>x.b?`납품회차 다름: 프로그램 ${lbl(x.col)} ↔ 관리자 ${others}`:`납품회차 다름: 관리자 ${lbl(x.col)} ↔ 프로그램 ${others}`; })():`${x.a>x.b?"프로그램 많음 ":"프로그램 적음 "}${x.b-x.a>0?"+":""}${fmtN(x.b-x.a)}`}</b>)${mwhySel(ac,P,x,mw,D)}</li>`).join("")}</ul><p class="mwhy note" style="margin:4px 0 0">관리자가 프로그램과 다르게 짠 이유를 골라 두면 서버에 쌓이고, 그 기록으로 프로그램 판단을 관리자에 맞게 고쳐 나갑니다.</p></details>`; })():`<p class="note" style="margin:6px 0 0">관리자 배차와 모든 칸이 같습니다.</p>`}</section>`; });
   const none=RULES.dests.filter(d=>!acs.some(ac=>ac.d.key===d.key)).map(d=>esc(String(d.short||d.key).replace(/\n/g," ")));
-  return `<div class="cmpall${S.cmpMark===false?" cmpnomark":""}"><div class="cmpsum" style="font-size:13.5px;margin:0"><span class="cmplegend">왼쪽 <b>프로그램 배차표</b> · 오른쪽 <b>관리자 배차표</b> · <span class="cmpkey" style="background:#FDE0DE;box-shadow:inset 0 0 0 2px #D92D20">빨강</span> 그 표가 상대보다 많음 · <span class="cmpkey" style="background:#DCEAFE;box-shadow:inset 0 0 0 2px #1D6FD8">파랑</span> 그 표가 상대보다 적음 (같은 칸이 왼쪽 빨강이면 오른쪽은 파랑) · <span class="cmpkey" style="background:#EEE3FA;box-shadow:inset 0 0 0 2px #7E3FBF">보라</span> 하루 합계는 같고 차수마다 나눈 파렛트 수가 다름(6·6 ↔ 5·7) = 차수 배분 다름 · <span class="cmpkey" style="background:#D9F2E1;box-shadow:inset 0 0 0 2px #1E8E3E">초록</span> 품번 하루 합계는 같고 같은 수량이 다른 차수에 감(1·2 ↔ 2·1) = 납품회차 다름 ("관리자 3차" = 관리자는 3차에 보냄) · <span class="cmpkey" style="background:#FFE3C8;box-shadow:inset 0 0 0 2px #E8590C">주황</span> 시각·차량 다름 (왼쪽 "관리자 84개" = 관리자 값, 오른쪽 "프로그램 96개" = 프로그램 값)</span>
+  return `<div class="cmpall${S.cmpMark===false?" cmpnomark":""}"><div class="cmpsum" style="font-size:13.5px;margin:0"><span class="cmplegend"><span class="lgtop">왼쪽 <b>프로그램 배차표</b> · 오른쪽 <b>관리자 배차표</b></span><span class="lggrid"><span><span class="cmpkey" style="background:#FDE0DE;box-shadow:inset 0 0 0 2px #D92D20">빨강</span> 그 표가 상대보다 많음</span><span><span class="cmpkey" style="background:#DCEAFE;box-shadow:inset 0 0 0 2px #1D6FD8">파랑</span> 그 표가 상대보다 적음 (같은 칸이 왼쪽 빨강이면 오른쪽은 파랑)</span><span><span class="cmpkey" style="background:#EEE3FA;box-shadow:inset 0 0 0 2px #7E3FBF">보라</span> 하루 합계는 같고 차수마다 나눈 파렛트 수가 다름(6·6 ↔ 5·7) = 차수 배분 다름</span><span><span class="cmpkey" style="background:#D9F2E1;box-shadow:inset 0 0 0 2px #1E8E3E">초록</span> 품번 하루 합계는 같고 같은 수량이 다른 차수에 감(1·2 ↔ 2·1) = 납품회차 다름 ("관리자 3차" = 관리자는 3차에 보냄)</span><span><span class="cmpkey" style="background:#FFE3C8;box-shadow:inset 0 0 0 2px #E8590C">주황</span> 시각·차량 다름 (왼쪽 "관리자 84개" = 관리자 값, 오른쪽 "프로그램 96개" = 프로그램 값)</span></span></span>
     <span>전체 같은 칸 <b>${allCell?Math.round(allSame/allCell*1000)/10:100}%</b> (${fmtN(allSame)}/${fmtN(allCell)})</span>${none.length?`<span>관리자 파일 없음: ${none.join(", ")}</span>`:""}</div>${parts.join("")}</div>`; }
 /* =====================================================================
    [납품카드 발행] 크롬 확장 "납품카드 자동발행 (HMG Partner)" 연동 (12/3 추가 · 취소: 이 블록 + renderPlan 2곳 + 규칙 2칸)
@@ -3653,6 +3675,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
     cardPut(P.date,id,{status:"created",msg:"현대차에서 직접 발행",sig:c.sig,src:c.basis,pre:c.next?true:undefined,hand:true}); if(S.cardSel) S.cardSel.delete(id);
     actLog("납품카드 직접 발행 표시",`${fmtMD(c.date)} 배차 · ${cardLab(c)}`); cardRedraw(); return; }
   const a=b.dataset.cardact; const L=cardList(P);
+  if(PRACTICE.on&&(a==="issue"||a==="print"||a==="cancel")){ toast("🧪 연습 모드에서는 현대차에 납품카드를 실제로 발행·출력하지 않습니다",5000,"big warn"); return; }
   if(a==="all"){ const od=oddLoad(); S.cardSel=new Set(L.filter(c=>(cardOpen(c)&&!oddWhy(c,od))||c.status==="created").map(c=>c.card.id)); cardRedraw(); return; }   // (12/14j) 미발행(발행용) + 발行완료(출력용) 한 번에
   if(a==="none"){ S.cardSel=new Set(); cardRedraw(); return; }
   if(a==="print"){ await cardPrintSel(P,L.filter(c=>S.cardSel&&S.cardSel.has(c.card.id)&&c.status==="created")); return; }
@@ -3984,7 +4007,7 @@ function renderPlan(m){
       const A=alcFor(d,P.date); return A?`<span class="chip ok" title="${esc(d.name.replace(/\n/g," "))} ${fmtDate(A.date)} 납품계획 파일로 계산">✓ ${nm} · ${fmtMD(A.date)} 납품계획</span>`:`<span class="chip miss" title="이 날짜 납품계획(ALC) 파일이 없어 재고 평균으로 계산 (부정확)">✕ ${nm} · 납품계획 없음</span>`; }).join("")}
       ${AUTH.db&&!USE_API?`<span class="chip" id="snapChip" title="날짜·납품처별 입력값과 프로그램·관리자 배차를 공유 저장소에 남김 → Claude가 파일 없이 분석">${esc(snapText())}</span>`:""}
       ${P.edited?`<span class="chip miss" title="표에서 직접 고친 수량이 저장돼 있음. 자동 계산으로 되돌리기를 누르면 새로 계산">✎ 손으로 고친 배차 보는 중</span>`:""}</div>
-    ${S.cmpView&&P.manualAvail?`<div class="kkrow"><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>${S.formView?formCmpHTML(P):cmpHTML(P)}`:`<div class="kkrow"><p class="note">수량 칸을 고치면 파렛트와 적재 합계가 바로 다시 계산됩니다. 시각과 차량도 표에서 바로 바꿀 수 있습니다.</p><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>
+    ${S.cmpView&&P.manualAvail?`<div class="kkrow"><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>${S.formView?formCmpHTML(P):cmpHTML(P)}`:`<div class="kkrow"><button class="btn kakao" data-pact="image" title="${S.cmpView?"프로그램·관리자 배차 비교표를 카톡용 이미지로":"배차표를 카톡용 이미지로"}">${twin(["카톡용 이미지 만들기","카톡이미지저장(관리자배차비교)"],S.cmpView?1:0)}</button></div>
     ${S.formView?formViewHTML(P):`<div class="dspwrap">${dispatchHTML(P,true)}</div>`}`}
     <p class="sflegend">표시: <i style="background:linear-gradient(225deg,#1A73E8 0 7px,#fff 7px);border:1px solid #ccc"></i>직접 수정한 칸(파란 숫자, 아래 줄은 자동 계산값) <i style="background:#FFFF00"></i>짜투리 파렛트 <i style="box-shadow:inset 0 0 0 3px #F5B800"></i>안전재고 미달(다음 차가 약 1시간 늦으면 결품) <i style="box-shadow:inset 0 0 0 3px #D93025"></i>결품 예상 · 칸에 마우스를 올리면 이유가 나옵니다 · 카톡 이미지에는 표시 안 됨</p>
     ${S.cmpView?"":cardHTML(P)}
@@ -4774,7 +4797,9 @@ function diffNear(pn,date,days=3){ if(!S.diff||!date) return []; const t=+date; 
 const AUTH={db:null,ready:false,members:[],me:null,local:false,unsub:null};
 const ROLE_KO={view:"조회",edit:"관리자",admin:"마스터"};
 const can=what=>{ const r=AUTH.me&&AUTH.me.role; if(!r) return false; if(r==="admin") return true;
-  if(r==="edit") return what!=="rules"&&what!=="members"&&what!=="delUpload"; return false; };   // 업로드 삭제는 마스터만
+  if(r==="edit") return what!=="rules"&&what!=="members"&&what!=="delUpload";
+  if(r==="view"&&PRACTICE.on) return what!=="members"&&what!=="delUpload";   // (12/14ae) 연습 모드: 고쳐 보기는 다 됨(저장 안 됨)
+  return false; };   // 업로드 삭제는 마스터만
 const canDelUp=()=>typeof AUTH==="undefined"||!AUTH.me||can("delUpload");   // view: 아무것도 수정 못 함
 async function sha(s){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
 const memberId=async name=>"m"+(await sha("member:"+name.trim())).slice(0,24);
@@ -4854,8 +4879,9 @@ function openMyPw(){ const me=AUTH.me; if(!me) return; const h=document.getEleme
       h.innerHTML=""; toast("비밀번호를 바꿨습니다 · 다른 기기에서는 새 비밀번호로 다시 로그인해야 합니다",5000);
     }catch(err){ console.error(err); $("pwOk").disabled=false; msg("바꾸지 못했습니다. 인터넷 연결을 확인해 주세요"); } }; }
 function renderWho(){ const h=document.getElementById("whoBox"); if(!h) return; const me=AUTH.me; if(me&&me.role==="admin"&&!AUTH._ms){ AUTH._ms=1; setTimeout(syncMasters,3000); }
-  h.innerHTML=me?`<span class="who" title="${esc(ROLE_KO[me.role])} 권한">${esc(me.name)} <span class="pill ${me.role==="admin"?"good":""}">${ROLE_KO[me.role]}</span></span><button class="btn sm" id="memBtn" type="button" title="${me.role==="admin"?"회원 관리 · 로그인 이력 · 비밀번호 변경":"비밀번호 변경"}">설정</button><button class="btn sm ghost" id="outBtn" type="button">로그아웃</button>`:"";
-  const ub=document.getElementById("uploadBtn"); if(ub){ ub.disabled=!can("upload"); ub.title=can("upload")?"":"조회 권한은 업로드할 수 없습니다"; }
+  h.innerHTML=me?`<span class="who" title="${esc(ROLE_KO[me.role])} 권한">${esc(me.name)} <span class="pill ${me.role==="admin"?"good":""}">${ROLE_KO[me.role]}</span></span><button class="btn sm" id="memBtn" type="button" title="${me.role==="admin"?"회원 관리 · 로그인 이력 · 비밀번호 변경":"비밀번호 변경"}">설정</button>${me.role==="view"?`<button class="btn sm ${PRACTICE.on?"practiceon":"practice"}" id="practiceBtn" type="button" title="고쳐 봐도 실제로 저장·반영되지 않는 연습 모드">${PRACTICE.on?"🧪 연습 끝내기":"🧪 연습 모드"}</button>`:""}<button class="btn sm ghost" id="outBtn" type="button">로그아웃</button>`:"";
+  const ub=document.getElementById("uploadBtn"); if(ub){ ub.disabled=!can("upload")||PRACTICE.on; ub.title=PRACTICE.on?"연습 모드에서는 업로드할 수 없습니다":can("upload")?"":"조회 권한은 업로드할 수 없습니다"; }
+  const pb=document.getElementById("practiceBtn"); if(pb) pb.onclick=practiceAsk;
   const mb=document.getElementById("memBtn"); if(mb) mb.onclick=()=>can("members")?openMembers():openMyPw(); const ob=document.getElementById("outBtn"); if(ob) ob.onclick=logout; }
 // 로그인한 사람이 지금도 회원인지, 권한이 바뀌었는지 맞춤
 function syncMe(){ if(!AUTH.me||!AUTH.ready||USE_API) return; const m=AUTH.members.find(x=>x.name===AUTH.me.name);
@@ -4991,12 +5017,12 @@ function outLockPaint(){ if(!(S.view==="plan"&&S.plan&&S.plan.outDone)) return; 
 /* 권한별 잠금: 화면 컨트롤을 끄고, 혹시 눌려도 이벤트를 막음 */
 const LOCK_PLAN='[data-pact="outIns"],[data-pact="outCancel"],[data-se],[data-secopy],[data-sedel],[data-seopen],[data-off],[data-q],[data-pdn],[data-pup],[data-why],[data-mwhy],[data-mwhym],[data-pt],select.addrow,[data-pact="regen"],[data-pact="planSave"],[data-pact="planDiscard"],[data-chrest],[data-del],[data-gdel],[data-delsel],[data-hsel],[data-gsel]';
 const LOCK_RULES='input[data-r],select[data-r],textarea[data-r],[data-ract],[data-calib],[data-calib-apply],[data-pact="saveTpl"]';
-function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin") return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
+function lockSel(){ if(!AUTH.me) return null; if(AUTH.me.role==="admin"||PRACTICE.on) return ""; if(AUTH.me.role==="edit") return LOCK_RULES; return LOCK_PLAN+","+LOCK_RULES; }
 function lockMsg(){ return AUTH.me&&(AUTH.me.role==="edit"||S.view==="rules")?"배차 규칙은 조회만 가능합니다":"조회 권한은 수정할 수 없습니다"; }
 function applyRoleLocks(){ try{ outLockPaint(); }catch(e){} const sel=lockSel(); document.body.dataset.role=AUTH.me?AUTH.me.role:""; if(!sel) return;
   document.querySelectorAll("#main "+sel.split(",").join(",#main ")).forEach(el=>{ el.disabled=true; el.classList.add("locked"); el.title=lockMsg(); });
   if(S.view==="rules"&&!can("rules")){ const m=document.getElementById("main"); if(m&&!m.querySelector(".rolebar")) m.insertAdjacentHTML("afterbegin",`<div class="wrap"><div class="rolebar">🔒 배차 규칙은 조회만 가능합니다.</div></div>`); }
-  if(AUTH.me.role==="view"&&S.view==="plan"){ const m=document.getElementById("main"); if(m&&!m.querySelector(".rolebar")) m.insertAdjacentHTML("afterbegin",`<div class="wrap"><div class="rolebar">👁 조회 권한입니다. 배차표를 보고 이미지·문자 복사만 할 수 있습니다.</div></div>`); } }
+  if(AUTH.me.role==="view"&&S.view==="plan"&&!PRACTICE.on){ const m=document.getElementById("main"); if(m&&!m.querySelector(".rolebar")) m.insertAdjacentHTML("afterbegin",`<div class="wrap"><div class="rolebar">👁 조회 권한입니다. 배차표를 보고 이미지·문자 복사만 할 수 있습니다.</div></div>`); } }
 ["click","change","input","keydown"].forEach(ev=>document.addEventListener(ev,e=>{ const sel=lockSel(); if(!sel||!e.target||!e.target.closest) return; if(e.target.closest("#gate,#dlgHost .memdlg")) return;
   const hit=e.target.closest(sel); if(hit&&hit.closest("#main")){ if(ev==="keydown"&&e.key==="Tab") return; e.preventDefault(); e.stopImmediatePropagation(); if(ev==="click") toast(lockMsg()); } },true));
 ["drop","dragover"].forEach(ev=>document.addEventListener(ev,e=>{ if(AUTH.me&&!can("upload")){ e.preventDefault(); e.stopImmediatePropagation(); if(ev==="drop") toast("조회 권한은 업로드할 수 없습니다"); } },true));
@@ -5028,7 +5054,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14ad";
+const APP_VER="2026-12-14ag";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5106,7 +5132,7 @@ async function quickOpen(){
 })();
 /* 다른 사람이 올린 파일·고친 배차·규칙을 1분마다 확인해 반영 */
 function startPoll(){ if(SRV.polling) return; SRV.polling=true;
-  setInterval(async()=>{ if(!AUTH.me||document.hidden||Object.keys(SRV.timers).length||SRV.busy) return;
+  setInterval(async()=>{ if(PRACTICE.on||!AUTH.me||document.hidden||Object.keys(SRV.timers).length||SRV.busy) return;
     const busy=document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#main input,#main select,#main textarea,.dialog");
     if(busy||document.querySelector("#dlgHost .overlay")) return;
     try{ const j=await api("stamp",recentArgs()); if(!j.ok) return;
@@ -5129,7 +5155,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ad";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ag";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
