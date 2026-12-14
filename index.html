@@ -699,7 +699,7 @@ try{ JSON.parse(localStorage.getItem("dispatch.pendingUp")||"[]").forEach(id=>UP
 function upqSave(){ LS.set("dispatch.pendingUp",JSON.stringify([...UPQ.ids])); }
 function upqChip(msg){ let el=document.getElementById("upqChip"); const n=UPQ.ids.size;
   if(!n&&!msg){ if(el) el.remove(); return; }
-  if(!el){ el=document.createElement("div"); el.id="upqChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;left:12px;bottom:12px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:var(--warn-soft,#fff4d6);color:var(--ink,#222);border:1px solid var(--line,#ddd);box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
+  if(!el){ el=document.createElement("div"); el.id="upqChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;left:12px;bottom:12px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:#FFF4D6;color:#5A3E00;font-weight:600;border:1px solid #F0C36D;box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
   el.textContent=msg||`공유 서버에 엑셀 올리는 중 · ${n}개 남음 (다른 작업은 계속하셔도 됩니다 · 창은 닫지 마세요)`; }
 async function upqRun(){ if(UPQ.run||!USE_API) return; UPQ.run=true; let fail=0;
   try{ while(UPQ.ids.size&&srvCanWrite()){ const id=[...UPQ.ids][0]; upqChip();
@@ -754,7 +754,7 @@ if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(
     await Promise.all(Array.from({length:Math.min(SRV.noBatch?8:4,chunks.length)},worker)); };
   /* 뒤에서 나머지 3주치 납품계획을 받고 → 다 받으면 배차 다시 계산. 받는 동안은 납품카드 발행·출고 확정을 막음(배차가 바뀔 수 있어서) */
   window.bgFetch=async L=>{ if(SRV.bg) return; SRV.bg={n:L.length,done:0}; const chip=()=>{ let el=document.getElementById("bgChip"); if(!SRV.bg){ if(el) el.remove(); return; }
-      if(!el){ el=document.createElement("div"); el.id="bgChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;right:12px;bottom:12px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:var(--warn-soft,#fff4d6);color:var(--ink,#222);border:1px solid var(--line,#ddd);box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
+      if(!el){ el=document.createElement("div"); el.id="bgChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;right:12px;bottom:12px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:#FFF4D6;color:#5A3E00;font-weight:600;border:1px solid #F0C36D;box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
       el.textContent=`지난 납품계획 받는 중 ${SRV.bg.done}/${SRV.bg.n} · 다 받으면 배차를 다시 계산합니다 (그동안 납품카드 발행·출고 확정은 잠시 막힘)`; };
     chip(); if(typeof cardRedraw==="function") cardRedraw();
     try{ await fetchFiles(L,()=>{ SRV.bg.done++; chip(); }); }catch(e){ console.error(e); }
@@ -5161,7 +5161,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14ao";
+const APP_VER="2026-12-14ap";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5207,7 +5207,7 @@ async function buildData(ups){ if(!ALCC.db) await ALCC.open();
 /* (12/14s) 새로고침 빠르게: 로그인돼 있고 이 PC에 사본이 있으면 서버를 기다리지 않고 사본으로 배차표를 먼저 띄운다.
    그동안 서버에서 규칙·배차·파일 목록을 받아, 바뀐 게 있을 때만 다시 계산한다. 맞추는 동안은 납품카드 발행·출고 확정을 잠시 막음 */
 function syncChip(){ let el=document.getElementById("syncChip"); if(!SRV.sync){ if(el) el.remove(); return; }
-  if(!el){ el=document.createElement("div"); el.id="syncChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;right:12px;bottom:52px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:var(--warn-soft,#fff4d6);color:var(--ink,#222);border:1px solid var(--line,#ddd);box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
+  if(!el){ el=document.createElement("div"); el.id="syncChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;right:12px;bottom:52px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:#FFF4D6;color:#5A3E00;font-weight:600;border:1px solid #F0C36D;box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
   el.textContent="이 PC 사본으로 먼저 열었습니다 · 서버와 맞추는 중… (끝나면 납품카드 발행·출고 확정 가능)"; }
 async function quickOpen(){
   if(typeof XLSX==="undefined"||!LS.get("dispatch.rules")||!DB.localAll||!SRV.token) return false;
@@ -5267,7 +5267,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ao";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ap";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
