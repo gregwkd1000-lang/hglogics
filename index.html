@@ -581,8 +581,8 @@ function bufToB64(buf){ const u=new Uint8Array(buf); let s=""; for(let i=0;i<u.l
 function b64ToBuf(b){ const s=atob(b); const u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u.buffer; }
 function srvFail(e){ console.error(e); SRV.online=false; if(typeof toast==="function") toast("서버에 저장하지 못했습니다. 인터넷 연결을 확인해 주세요",5000); }
 /* 공유 저장: 이 브라우저에 바로 쓰고, 서버에는 0.8초 모아서 보냄 */
-function shareSet(k,v){ LS.set(k,v); if(!srvCanWrite()) return; clearTimeout(SRV.timers[k]);
-  SRV.timers[k]=setTimeout(async()=>{ delete SRV.timers[k]; try{ const j=await api("setState",{key:k,value:v}); if(j.ok&&j.at) SRV.st[k]=j.at; else if(!j.ok) srvFail(j.error); }catch(e){ srvFail(e); } },800); }
+function shareSet(k,v,done){ LS.set(k,v); if(!srvCanWrite()){ if(done) done(false,"local"); return; } clearTimeout(SRV.timers[k]);   // done(ok): 서버 저장 결과 (12/14l)
+  SRV.timers[k]=setTimeout(async()=>{ delete SRV.timers[k]; try{ const j=await api("setState",{key:k,value:v}); if(j.ok&&j.at) SRV.st[k]=j.at; else if(!j.ok) srvFail(j.error); if(done) done(!!j.ok); }catch(e){ srvFail(e); if(done) done(false); } },800); }
 function shareDel(k){ try{ localStorage.removeItem(k); }catch(e){} if(!srvCanWrite()) return; clearTimeout(SRV.timers[k]); delete SRV.st[k];
   api("delState",{key:k}).catch(srvFail); }
 /* 저장된 배차 수정본 지우기 (규칙·생산계획이 바뀌어 다시 계산할 때). local=true 면 이 브라우저 사본만 */
@@ -3381,7 +3381,8 @@ function mwhySel(ac,P,x,mw,D){ const k=mwKey(x.c,x.col); const v=mw[k]||{}; cons
   return `<span class="mwhy"> <select data-mwhy="${esc(id)}" aria-label="관리자가 이렇게 한 이유"><option value="">이유 고르기</option>${MGR_WHY.map(o=>`<option ${o===v.w?"selected":""}>${esc(o)}</option>`).join("")}</select>${v.w?` <input data-mwhym="${esc(id)}" value="${esc(v.m||"")}" placeholder="메모(선택)" aria-label="메모" style="width:150px">`:""}${v.by&&isMasterMe()?` <span class="note">${esc(v.by)}</span>`:""}</span>`; }
 function mwhySet(id,patch){ const [dk,day,k,a,b,pn]=id.split("~"); const key=mwLS(dk,day); const mw=mwhyGet(dk,day);
   const cur=Object.assign({},mw[k]||{},patch,{p:Number(a),q:Number(b),pn,by:AUTH.me&&AUTH.me.name||"",at:Date.now()}); if(!cur.w&&!cur.m) delete mw[k]; else mw[k]=cur;
-  shareSet(key,JSON.stringify(mw)); }
+  const what=patch.w!=null?(patch.w?`이유 '${patch.w}'`:"이유 지움"):"메모";   // (12/14l) 고를 때마다 저장 결과 안내
+  shareSet(key,JSON.stringify(mw),(ok,why)=>{ if(ok) toast(`✅ 저장되었습니다 · ${pn||""} ${what}`,3500); else if(why==="local") toast(`이 PC에 저장되었습니다 · ${what} (서버 연결이 안 돼 서버에는 아직 안 올라감)`,5000); }); }
 function cmpHTML(P){ const acs=cmpAcs(P);
   if(!acs.length) return `<p class="note">이 날짜에 관리자 납품계획 파일이 올라온 납품처가 없습니다.</p>`;
   let allCell=0, allSame=0; const parts=acs.map(ac=>{ const D=cmpData(P,ac); const nm=esc(String(ac.d.short||ac.d.name||ac.d.key).replace(/\n/g," "));
@@ -4977,7 +4978,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14k";
+const APP_VER="2026-12-14l";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
