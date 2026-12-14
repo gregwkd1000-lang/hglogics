@@ -4483,10 +4483,15 @@ function setPath(path,val){
 }
 function rulesChanged(){ saveRules(); S.plan=null; }
 /* 자동 배차: 품목·차수 칸의 ▽ = 1파렛트 내리기, △ = 1파렛트 올리기 (그 품목 1파렛트당 개수만큼 빼기/더하기) */
+/* (12/14t) 수기 배차: 차량 최대 파렛트보다 2파렛트 이상 과적되게는 못 올림 (1파렛트 초과까지만) */
+function tripPal(d,ti){ return d.rows.reduce((s2,r)=>{ const q=Number(r.qty[ti])||0; return s2+(q?Math.ceil(q/(Number(r.unit)||1)-1e-9):0); },0); }
+function overBlock(dI,ti,before){ const d=S.plan&&S.plan.dests[dI]; if(!d||!d.trips[ti]) return false; const t=d.trips[ti]; const cp=capFor(d,t.veh); if(!cp) return false;
+  const pal=tripPal(d,ti); if(pal-cp<2||pal<=before) return false;
+  toast(`⚠ 과적 경고: ${String(d.short||d.name||d.key).replace(/\n/g," ")} ${t.label}(${t.veh} 차량)은 최대 ${cp}파렛트입니다. ${pal}파렛트(${pal-cp}파렛트 과적)로는 올릴 수 없습니다 · 1파렛트 초과까지만 가능`,7000,"big warn"); return true; }
 document.addEventListener("click",e=>{ const el=e.target.closest&&e.target.closest("[data-pdn],[data-pup]"); if(!el||el.disabled||!S.plan) return;
   if(typeof AUTH!=="undefined"&&AUTH.me&&!can("upload")){ toast("조회 권한은 고칠 수 없습니다"); return; }
   const up=el.dataset.pup!=null; const [d,r,t]=(up?el.dataset.pup:el.dataset.pdn).split(".").map(Number); const row=S.plan.dests[d]&&S.plan.dests[d].rows[r]; if(!row) return;
-  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; row.qty[t]=up?q+u:Math.max(0,q-u); S.plan.edited=true; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"qty",q,row.qty[t]); S.anchorSel=`[data-${up?"pup":"pdn"}="${d}.${r}.${t}"]`; render();
+  const q=Number(row.qty[t])||0, u=Number(row.unit)||1; if(!up&&!q) return; const pb=tripPal(S.plan.dests[d],t); row.qty[t]=up?q+u:Math.max(0,q-u); if(up&&overBlock(d,t,pb)){ row.qty[t]=q; return; } S.plan.edited=true; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"qty",q,row.qty[t]); S.anchorSel=`[data-${up?"pup":"pdn"}="${d}.${r}.${t}"]`; render();
   toast(`${row.pn} ${S.plan.dests[d].trips[t].label}: 1파렛트(${u}개) ${up?"올림":"내림"} · ${q} → ${row.qty[t]}개`); });
 document.addEventListener("change",e=>{
   const el=e.target;
@@ -4494,7 +4499,7 @@ document.addEventListener("change",e=>{
     // 규칙의 목표·사용량이 바뀌면 수량을 다시 계산
     if(/\.(target|usage|method|cover1|nextSlots|nextCover|alcMode|fillFirst|levelAll|evenSpread|clearRest|prefill|smallTrip|fillAfter|nextRoundDown|keepBuffer|spare|cover|alc|pn|maxPal|cap|showEmpty|fillTrucks|alcSrc|alcTag|jitT|smallTh|smallKeep|balance|balanceOn|firstPlusOne|oneBefore|stop|maxKeep|scarceDown|mergeLast|spareHabit|spareHabitMin|askPal|firstTol|firstLightN|spareAuto|evenLate)$/.test(el.dataset.r)){ clearPlans(); }
     rulesChanged(); if(S.view==="plan") render(); else if(/\.(t\.\d+\.veh|order|name|method|alcMode)$|^v\./.test(el.dataset.r)) render(); return; }
-  if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); const q0=Number(S.plan.dests[d].rows[r].qty[t])||0; S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); S.plan.edited=true; savePlan(); logEdit(d,r,t); if(q0!==S.plan.dests[d].rows[r].qty[t]) chgCell(d,r,t,"qty",q0,S.plan.dests[d].rows[r].qty[t]); S.anchorSel=`[data-q="${el.dataset.q}"]`; render(); return; }
+  if(el.dataset.q && S.plan){ const [d,r,t]=el.dataset.q.split(".").map(Number); const q0=Number(S.plan.dests[d].rows[r].qty[t])||0; const pb=tripPal(S.plan.dests[d],t); S.plan.dests[d].rows[r].qty[t]=Math.max(0,Number(el.value)||0); if(overBlock(d,t,pb)){ S.plan.dests[d].rows[r].qty[t]=q0; el.value=q0||""; return; } S.plan.edited=true; savePlan(); logEdit(d,r,t); if(q0!==S.plan.dests[d].rows[r].qty[t]) chgCell(d,r,t,"qty",q0,S.plan.dests[d].rows[r].qty[t]); S.anchorSel=`[data-q="${el.dataset.q}"]`; render(); return; }
   if(el.dataset.mwhy!=null){ mwhySet(el.dataset.mwhy,{w:el.value}); render(); return; }
   if(el.dataset.mwhym!=null){ mwhySet(el.dataset.mwhym,{m:el.value.trim()}); return; }
   if(el.dataset.why && S.plan){ const [d,r,t]=el.dataset.why.split(".").map(Number); const row=S.plan.dests[d].rows[r]; row.why=row.why||{}; const w0=row.why[t]||""; row.why[t]=el.value; savePlan(); logEdit(d,r,t); chgCell(d,r,t,"why",w0,el.value,{q:Number(row.qty[t])||0}); S.anchorSel=`[data-why="${el.dataset.why}"]`; render(); return; }
@@ -5010,7 +5015,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14s";
+const APP_VER="2026-12-14t";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5111,7 +5116,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14s";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14t";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
