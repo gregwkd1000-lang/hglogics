@@ -4465,7 +4465,7 @@ function renderRules(m){
       <label>프로그램이 계산하지 않는 납품처 <small>0회 + X 로 표시</small><input data-r="kakao.extra" value="${esc((RULES.kakao||{}).extra||"")}"></label>
     </div></section>
   ${RULES.dests.map((d,i)=>`<section class="sec rcard"><h3>${esc(d.name.replace(/\n/g," "))}
-      <span class="spacer"></span>${d.method==="alc"?`<button class="btn sm" data-calib="${i}">관리자 배차에 맞춰 규칙 찾기</button>`:""}<button class="btn sm ghost" data-ract="up.${i}" ${i?"":"disabled"}>위로</button><button class="btn sm ghost" data-ract="down.${i}" ${i<RULES.dests.length-1?"":"disabled"}>아래로</button><button class="btn sm ghost danger" data-ract="delDest.${i}">납품처 삭제</button></h3>
+      </h3>
     ${calibHTML(i)}
     ${rulesDestForm(d,i)}
     <div class="grid2">
@@ -4482,7 +4482,7 @@ function renderRules(m){
         <td><input type="checkbox" data-r="d.${i}.t.${j}.next" ${t.next?"checked":""} aria-label="다음날 차수"></td><td><button class="btn sm ghost danger" data-ract="delTrip.${i}.${j}">삭제</button></td></tr>`).join("")}
       </tbody></table><div style="padding:8px"><button class="btn sm" data-ract="addTrip.${i}">+ 차수 추가</button></div></div>
     </div></section>`).join("")}
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-ract="addDest">+ 납품처 추가</button><span class="spacer"></span><button class="btn danger" data-ract="reset">처음 규칙으로 되돌리기</button></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-ract="addDest">+ 납품처 추가</button></div>
   <datalist id="pnlist">${pnOpts.map(p=>`<option value="${esc(p)}">`).join("")}</datalist>
   </div>`;
 }
@@ -5028,7 +5028,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14z";
+const APP_VER="2026-12-14ab";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5129,7 +5129,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14z";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ab";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
