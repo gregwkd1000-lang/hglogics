@@ -4494,7 +4494,7 @@ function kakaoPrevN(ds,plan){ try{ const M=getModels(); if(!M||!(plan.date insta
   let dd=null; try{ const sv=LS.get(planKey(p)); if(sv) dd=(JSON.parse(sv).dests||[]).find(x=>x.key===ds.key); }catch(e){}
   if(!dd){ const P=prevPlanFull(p); dd=P&&P.dests.find(x=>x.key===ds.key); } if(!dd) return null;
   const n=dd.trips.filter((t,ti)=>!t.next&&dd.rows.some(r=>Number(r.qty[ti])>0)).length; return {n,date:pa.date}; }catch(e){ console.warn("kakaoPrev",e); return null; } }
-const KAKAO_GROUP=false;   // true면 같은 차량 연속 차수를 "1~3차 5516"으로 묶음
+const KAKAO_GROUP=["에프유"];   // 이 납품처만 같은 차량 연속 차수를 "2~6차 3252"로 묶음 (나머지는 차수마다 한 줄)
 function kakaoText(plan){
   const d=plan.date; const out=[`▣${d.getMonth()+1}/${d.getDate()}(${"일월화수목금토"[d.getDay()]}) 배차`,""];
   const K=RULES.kakao||{}; const list=v=>String(v||"").split(/[,，]/).map(x=>x.trim()).filter(Boolean);
@@ -4512,7 +4512,7 @@ function kakaoText(plan){
     const tr=x.today; for(let i=0;i<tr.length;){
       let j=i; const plain=y=>!y.t.note&&!y.t.star&&/^\d+차$/.test(y.t.label);
       while(j+1<tr.length && plain(tr[i]) && plain(tr[j+1]) && tr[j+1].t.veh===tr[i].t.veh && parseInt(tr[j+1].t.label)===parseInt(tr[j].t.label)+1) j++;
-      if(KAKAO_GROUP&&j-i>=2){ out.push(`${parseInt(tr[i].t.label)}~${tr[j].t.label} ${tr[i].t.veh}`); i=j+1; }   // (12/14) 묶지 않고 차수마다 한 줄
+      if(KAKAO_GROUP.includes(x.ds&&x.ds.key)&&j-i>=2){ out.push(`${parseInt(tr[i].t.label)}~${tr[j].t.label} ${tr[i].t.veh}`); i=j+1; }   // (12/14) 묶지 않고 차수마다 한 줄
       else { out.push(`${tr[i].t.label} ${line(tr[i].t)}`); i++; } }
     x.next.forEach(y=>out.push(`*${y.t.label} ${line(y.t)}`)); out.push(""); });
   return out.join("\n").trim();
@@ -4941,7 +4941,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14c";
+const APP_VER="2026-12-14d";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
