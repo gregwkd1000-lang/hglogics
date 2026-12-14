@@ -649,6 +649,11 @@ if(USE_API){ const _put=DB.put.bind(DB), _all=DB.all.bind(DB), _del=DB.del.bind(
     list.forEach(f=>{ const id=String(f.id), u=have.get(id); if(u){ if(f.by) u.by=f.by; u.win=true; out.push(u); } else out.push({id,name:f.name,size:f.size,at:f.at,kind:f.kind,by:f.by||"",buf:null,lazy:true,win:W.has(id)}); });
     if(UPQ.ids.size) setTimeout(upqRun,0);
     return out; };
+  /* (12/14s) 새로고침 빠르게: 서버를 기다리지 않고 이 PC 사본(최근 것)만으로 목록을 만든다. 서버 목록과 같은 기준(fileWindow)으로 고름 */
+  DB.localAll=async()=>{ const cut=Date.now()-(RECENT.days+7)*864e5; const recs=[];
+    for(const id of await _keys()){ const t=upT(id); if(t&&t<cut) continue; const u=await _get(id); if(u&&u.buf) recs.push(u); }
+    const W=fileWindow(recs); UPQ.ids.forEach(id=>W.add(String(id)));
+    return recs.map(u=>W.has(String(u.id))?Object.assign(u,{win:true}):{id:String(u.id),name:u.name,size:u.size,at:u.at,kind:u.kind,by:u.by||"",buf:null,lazy:true,win:false}); };
   /* (12/13) 여러 파일을 한 번에 받기(getFiles, 새 Code.gs) — 옛 Code.gs면 한 개씩(getFile) */
   window.fetchFiles=async(L,each)=>{ if(!L.length) return; const save=async(f,b64)=>{ const rec={id:String(f.id),name:f.name,size:f.size,at:f.at,kind:f.kind,by:f.by||"",buf:b64ToBuf(b64)}; await _put(rec); return rec; };
     const one=async f=>{ for(let t=0;t<2;t++){ try{ const g=await api("getFile",{id:f.id}); if(g.ok) return await save(f,g.b64); break; }catch(e){ console.error(e); } } return null; };
@@ -682,12 +687,13 @@ async function ensureBuf(list,what){ const miss=list.filter(u=>u&&!u.buf); if(!m
 const PULL_PFX=["dispatch.rules","dispatch.plan.","dispatch.sheetEdits.","dispatch.fcAnchor","dispatch.mwhy.","dispatch.cardOdd","dispatch.cards."];
 const pullKey=k=>PULL_PFX.some(p=>String(k).startsWith(p));   // (12/13) 1분 확인은 이 프로그램이 받아 쓰는 키만 비교 (dispatch.masters 등 때문에 매분 다시 받던 것 막음)
 async function srvPullStates(){ const j=await api("getStates",{prefixes:PULL_PFX,...recentArgs()}); if(!j.ok) throw new Error(j.error);
-  const st=j.states||{}; let rulesChanged=false, edits=false;
-  Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]&&stWin(k,0,j)).forEach(k=>localStorage.removeItem(k));   // (12/13) 최근 35일 밖 저장본은 서버가 안 보내므로 지우지 않음
-  Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return;
+  const st=j.states||{}; let rulesChanged=false, edits=false, changed=false;
+  Object.keys(localStorage).filter(k=>k.startsWith("dispatch.plan.")&&!(k in st)&&!SRV.timers[k]&&stWin(k,0,j)).forEach(k=>{ localStorage.removeItem(k); changed=true; });   // (12/13) 최근 35일 밖 저장본은 서버가 안 보내므로 지우지 않음
+  Object.keys(st).forEach(k=>{ const v=st[k].value; SRV.st[k]=st[k].at; if(SRV.timers[k]) return; const old=LS.get(k);
     if(k==="dispatch.rules"){ if(LS.get(k)!==v){ rulesChanged=true; LS.set(k,v); } } else if(k.startsWith("dispatch.plan.")) LS.set(k,v); else if(k.startsWith("dispatch.sheetEdits.")){ if(LS.get(k)!==v){ LS.set(k,v); edits=true; } } else if(k==="dispatch.fcAnchor"||k==="dispatch.cardOdd"||k.startsWith("dispatch.mwhy.")) LS.set(k,v);
-    else if(k.startsWith("dispatch.cards.")) cardMerge(k,v); });
-  return {rulesChanged,states:st,edits}; }
+    else if(k.startsWith("dispatch.cards.")) cardMerge(k,v);
+    if(LS.get(k)!==old) changed=true; });
+  return {rulesChanged,states:st,edits,changed}; }
 
 /* ---------- 상태 ---------- */
 const S = { alc:{}, uploads:[], active:null, book:null, view:"plan", showHiddenCols:false, showHiddenSheets:false, filter:{}, persisted:true };
@@ -3596,7 +3602,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
   const oddBar=odK.length?`<div class="wn bad" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px"><b>용기당 수량 바뀌어 있음:</b> ${odK.map(pn=>`납입품목정보관리 <b>${esc(oddTxt(pn,od[pn]))}</b> 지금 <b>${od[pn].set}</b>개 (원래 ${od[pn].orig!=null?od[pn].orig:od[pn].unit}${od[pn].by?` · ${esc(od[pn].by)}`:""})`).join(" · ")} <span class="note" style="margin:0">짜투리 카드 출력까지 마친 뒤 위 [원래대로 되돌리기]</span></div>`
     :oddLeft.length?`<div class="wn warn" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px"><b>짜투리 카드 ${oddLeft.length}장</b> (${oddLeft.map(c=>`${nm(c.d)} ${esc(c.t.label)}`).join(", ")}) · 정상 카드를 먼저 발행·출력 → <b>[짜투리 용기당 수량 바꾸기]</b> → 짜투리 카드 발행·출력 → <b>[원래대로 되돌리기]</b></div>`:"";
   return `<section class="sec" id="cardSec"><h3>납품카드 발행 <small>현대차 HMG Partner · 배차 1회 = 카드 1장 · 발행완료 ${nDone}/${L.filter(c=>c.eligible).length} · 지금 화면의 배차(${P.manualOn?"관리자 배차":"프로그램 배차, 손으로 고친 값 포함"}) 기준 · 명일 1차는 오늘 발행(날짜는 내일) → 내일 화면 1차에 '작일 발행'으로 표시</small></h3>
-    <div class="toolbar" style="padding:0 0 6px">${SRV.bg?`<span class="note" style="margin:0;color:var(--warn)">지난 납품계획 받는 중 — 다 받고 배차를 다시 계산하면 발행할 수 있습니다</span>`:""}${edit?`<button class="btn primary" data-cardact="issue" ${busy||!nSel||SRV.bg?"disabled":""}>납품카드 발행${nSel?` (${nSel}장)`:""}</button><select data-cardprint aria-label="발행 방식" title="납품서 생성까지만 / 생성 + 출력 창 페이지 설정(위쪽 0.4)까지 자동" ${busy?"disabled":""}><option value="">납품서 생성까지</option><option value="1" ${cardPrintOn()?"selected":""}>출력까지 (완전 자동)</option></select>
+    <div class="toolbar" style="padding:0 0 6px">${SRV.sync&&!SRV.bg?`<span class="note" style="margin:0;color:var(--warn)">서버와 맞추는 중 — 끝나면 발행할 수 있습니다</span>`:""}${SRV.bg?`<span class="note" style="margin:0;color:var(--warn)">지난 납품계획 받는 중 — 다 받고 배차를 다시 계산하면 발행할 수 있습니다</span>`:""}${edit?`<button class="btn primary" data-cardact="issue" ${busy||!nSel||SRV.bg?"disabled":""}>납품카드 발행${nSel?` (${nSel}장)`:""}</button><select data-cardprint aria-label="발행 방식" title="납품서 생성까지만 / 생성 + 출력 창 페이지 설정(위쪽 0.4)까지 자동" ${busy?"disabled":""}><option value="">납품서 생성까지</option><option value="1" ${cardPrintOn()?"selected":""}>출력까지 (완전 자동)</option></select>
       ${oddLeft.length||odK.length?`<button class="btn warn" data-oddset="1" ${busy?"disabled":""}>짜투리 용기당 수량 바꾸기</button>`:""}${odK.length?`<button class="btn danger" data-oddback="1" ${busy?"disabled":""}>원래대로 되돌리기</button>`:""}
       <button class="btn prt" data-cardact="print" ${busy||!nPrt?"disabled":""} title="체크한 발행완료 카드의 납품서만 현대차에서 체크 → [출력] → 페이지 설정 위쪽 0.4 → 인쇄">🖨 납품서 출력${nPrt?` (${nPrt}장)`:""}</button><button class="btn" data-cardact="all" ${busy?"disabled":""} title="미발행 카드(발행용)와 발행완료 카드(출력용)를 모두 체크">모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<button class="btn extdl" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button></div>
     ${S.cardGenMsg&&Date.now()-S.cardGenMsg.at<60*60000?`<div class="wn" style="margin:0 0 6px">✅ ${esc(S.cardGenMsg.t)}</div>`:""}${S.cardPrintMsg&&Date.now()-S.cardPrintMsg.at<30*60000?`<div class="wn ${S.cardPrintMsg.ok?"":"bad"}" style="margin:0 0 6px">${S.cardPrintMsg.ok?"🖨":"⚠"} 납품서 출력: ${esc(S.cardPrintMsg.t)}</div>`:""}${(()=>{ const o=L.filter(c=>c.other); if(!o.length) return ""; const k=[...new Set(o.map(c=>c.other))]; return `<div class="wn" style="margin:0 0 6px">ℹ ${k.map(x=>x==="man"?"관리자":"프로그램").join("·")} 배차표로 납품카드를 발행했습니다 (${o.length}장: ${o.map(c=>`${esc(String(c.d.short||c.d.key).replace(/\n/g," "))} ${esc(c.t.label)}`).join(", ")}) · 지금 화면은 ${o[0].basis==="man"?"관리자":"프로그램"} 배차라 수량이 다르게 보여도 정상입니다</div>`; })()}${cardOtherDays(P)}${oddBar}<div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th style="padding-left:12px">${edit?(()=>{ const od2=oddLoad(); const el=L.filter(c=>(cardOpen(c)&&!oddWhy(c,od2))||c.status==="created").map(c=>c.card.id); const n=el.filter(id=>S.cardSel.has(id)).length; const all=el.length&&n===el.length; if(n&&!all) setTimeout(()=>{ const x=document.querySelector("[data-cardselall]"); if(x) x.indeterminate=true; },0); return `<input type="checkbox" data-cardselall ${all?"checked":""} ${busy||!el.length?"disabled":""} aria-label="전체 선택" title="${all?"전체 해제":"전체 선택 (미발행 + 발행완료)"}">`; })():""}</th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태${isMasterMe()?" · 누가 언제":" · 언제"}</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -3640,6 +3646,7 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   if(a==="cancel"){ try{ window.postMessage({channel:CARD_CH,type:"CANCEL"},cardTgt()); }catch(err){} toast("발행 중단을 보냈습니다"); return; }
   if(a!=="issue") return;
   if(SRV.bg){ toast("지난 납품계획을 받는 중입니다. 오른쪽 아래 표시가 사라지면(배차 다시 계산 후) 발행해 주세요",6000); return; }
+  if(SRV.sync){ toast("서버와 맞추는 중입니다. 오른쪽 아래 표시가 사라지면 발행해 주세요 (보통 2~5초)",5000); return; }
   // (12/11) 화면에 실제로 체크된 카드만 (짜투리로 막혀 빈칸으로 보이는 카드가 예전 선택으로 남아 경고가 뜨던 문제)
   const shownChk=[...document.querySelectorAll('input[data-cardsel]')]; const shownOn=new Set(shownChk.filter(x=>x.checked).map(x=>x.dataset.cardsel));
   let pick=L.filter(c=>S.cardSel&&S.cardSel.has(c.card.id)&&cardOpen(c)&&(!shownChk.length||shownOn.has(c.card.id)));
@@ -4522,7 +4529,7 @@ document.addEventListener("click",async e=>{
     else if(a==="saveTpl"){ S.plan.dests.forEach((d,i)=>{ if(RULES.dests[i]) d.trips.forEach((tp,j)=>{ if(RULES.dests[i].trips[j]){ RULES.dests[i].trips[j].time=tp.time; RULES.dests[i].trips[j].veh=tp.veh; } }); }); saveRules(); toast("시각·차량을 배차 규칙에 저장했습니다."); }
     else if(a==="image") makeImage();
     else if(a==="xlsxAll") exportAllPlanXlsx();
-    else if(a==="outIns"){ if(typeof SRV!=="undefined"&&SRV.bg){ toast("지난 납품계획을 받는 중입니다. 오른쪽 아래 표시가 사라지면(배차 다시 계산 후) 출고 확정해 주세요",6000); return; } if(S.plan&&S.plan.dirty){ toast("출고 확정은 저장 후에 가능합니다 · 위의 [저장]을 먼저 눌러 주세요",4000); return; } outInsert(); }
+    else if(a==="outIns"){ if(typeof SRV!=="undefined"&&SRV.sync){ toast("서버와 맞추는 중입니다. 오른쪽 아래 표시가 사라지면 출고 확정해 주세요 (보통 2~5초)",5000); return; } if(typeof SRV!=="undefined"&&SRV.bg){ toast("지난 납품계획을 받는 중입니다. 오른쪽 아래 표시가 사라지면(배차 다시 계산 후) 출고 확정해 주세요",6000); return; } if(S.plan&&S.plan.dirty){ toast("출고 확정은 저장 후에 가능합니다 · 위의 [저장]을 먼저 눌러 주세요",4000); return; } outInsert(); }
     else if(a==="outCancel") outCancel();
     else if(a==="outXlsx") seExport();
     else if(a==="copyText"){ const ta=document.getElementById("ktxt"); try{ await navigator.clipboard.writeText(ta.value); toast("복사했습니다. 카톡에 붙여넣으세요."); }catch(err){ ta.focus(); ta.select(); toast("자동 복사가 안 됩니다. 선택된 글자를 Ctrl+C로 복사하세요."); } }
@@ -5003,13 +5010,14 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14r";
+const APP_VER="2026-12-14s";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
-async function loadData(){
+async function loadData(quick){
+  if(USE_API&&quick){ try{ if(await quickOpen()) return; }catch(e){ console.error(e); SRV.sync=false; syncChip(); } }
   if(USE_API){ SRV.loaded=true; toast("공유 데이터를 불러오는 중…",60000);
-    SRV.listP=api("listFiles",{}).catch(e=>{ throw e; }); SRV.listP.catch(()=>{});   // (12/8 속도) 파일 목록은 규칙·배차와 동시에 받음
+    SRV.listP=api("listFiles",recentArgs()); SRV.listP.catch(()=>{});   // (12/14s) 최근 것만 (예전엔 전체 목록을 받았음)   // (12/8 속도) 파일 목록은 규칙·배차와 동시에 받음
     try{ const r=await srvPullStates(); let again=false; try{ again=!!sessionStorage.getItem("dispatch.reloaded"); }catch(e){}
       if(r.rulesChanged&&!again){ try{ sessionStorage.setItem("dispatch.reloaded","1"); }catch(e){} location.reload(); return; }
       const sv=r.states["dispatch.rules"]; if(!sv||sv.value!==JSON.stringify(RULES)){ if(srvCanWrite()) saveRules(); else LS.set("dispatch.rules",JSON.stringify(RULES)); }   // 처음이거나 새 버전 규칙 보정 → 서버에 올림
@@ -5019,11 +5027,13 @@ async function loadData(){
   if(typeof XLSX==="undefined"){ document.getElementById("main").innerHTML=`<div class="wrap empty"><div class="drop"><h2>엑셀 처리 모듈을 불러오지 못했습니다</h2><p>인터넷 연결을 확인한 뒤 새로고침해 주세요.</p></div></div>`; return; }
   S.persisted = await DB.open();
   const alccOpen=(ALCC.db?Promise.resolve():ALCC.open());
-  S.uploads = (await DB.all()).sort((a,b)=>b.at-a.at); await alccOpen;
+  const ups=await DB.all(); await alccOpen; return buildData(ups); }
+async function buildData(ups){ if(!ALCC.db) await ALCC.open();
+  S.uploads = ups.sort((a,b)=>b.at-a.at);
   const useAlc=u=>u.kind==="alc"&&(!USE_API||u.win||u.buf);   // (12/13) 서버 모드: 최근 21일 납품계획만 (계산에 쓰는 범위)
   if(!ALCC.ver){ let h=0; const src="alcp1|"+parseAlcBook+parseBook+buildGrid; for(let i=0;i<src.length;i++) h=(h*31+src.charCodeAt(i))|0; ALCC.ver=String(h); }
   const alcc=USE_API?await ALCC.getMany(S.uploads.filter(useAlc).map(u=>String(u.id))):await ALCC.all(); const alcNew=[]; const upIds=new Set(S.uploads.map(u=>String(u.id)));
-  if(USE_API){ const cut=Date.now()-RECENT.keepDays*864e5; ALCC.keys().then(ks=>ks.forEach(id=>{ if((upT(id)&&upT(id)<cut)||(!SRV.listSince&&!upIds.has(id))) ALCC.del(id); })).catch(()=>{}); }
+  if(USE_API){ const cut=Date.now()-RECENT.keepDays*864e5; ALCC.keys().then(ks=>ks.forEach(id=>{ if((upT(id)&&upT(id)<cut)||(!SRV.listSince&&!SRV.sync&&!upIds.has(id))) ALCC.del(id); })).catch(()=>{}); }
   else alcc.forEach((x,id)=>{ if(!upIds.has(id)) ALCC.del(id); });
   for(const u of S.uploads.filter(useAlc).reverse()){ try{ const c=alcc.get(String(u.id)); let a=c&&c.v===ALCC.ver?c.a:null;
       if(!a&&u.buf){ a=parseAlcBook(parseBook(u.buf)); if(a) alcNew.push([u.id,a]); }
@@ -5038,9 +5048,42 @@ async function loadData(){
   if(rec){ try{ setActive(rec); return; }catch(e){ console.error(e); } }
   render();
 }
+/* (12/14s) 새로고침 빠르게: 로그인돼 있고 이 PC에 사본이 있으면 서버를 기다리지 않고 사본으로 배차표를 먼저 띄운다.
+   그동안 서버에서 규칙·배차·파일 목록을 받아, 바뀐 게 있을 때만 다시 계산한다. 맞추는 동안은 납품카드 발행·출고 확정을 잠시 막음 */
+function syncChip(){ let el=document.getElementById("syncChip"); if(!SRV.sync){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement("div"); el.id="syncChip"; el.setAttribute("role","status"); el.style.cssText="position:fixed;right:12px;bottom:52px;z-index:60;padding:7px 12px;border-radius:999px;font-size:12.5px;background:var(--warn-soft,#fff4d6);color:var(--ink,#222);border:1px solid var(--line,#ddd);box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 24px)"; document.body.appendChild(el); }
+  el.textContent="이 PC 사본으로 먼저 열었습니다 · 서버와 맞추는 중… (끝나면 납품카드 발행·출고 확정 가능)"; }
+async function quickOpen(){
+  if(typeof XLSX==="undefined"||!LS.get("dispatch.rules")||!DB.localAll||!SRV.token) return false;
+  S.persisted=await DB.open(); const ups=await DB.localAll();
+  if(!ups.some(u=>u.buf&&u.kind!=="alc"&&u.kind!=="diff")) return false;   // 이 PC에 재고 사본이 없으면(새 PC) 예전처럼 서버부터
+  SRV.loaded=true; SRV.sync=true; syncChip();
+  SRV.listP=api("listFiles",recentArgs()); SRV.listP.catch(()=>{});
+  const stP=srvPullStates(); stP.catch(()=>{});
+  S.uploads=[]; S.alc={}; startPoll();
+  await buildData(ups);   // ← 여기서 화면이 뜸
+  (async()=>{ try{
+      let r=null; try{ r=await stP; }catch(e){ console.error(e); toast("서버에서 규칙·배차를 받지 못해 이 PC 사본으로 보고 있습니다",5000); }
+      let again=false; try{ again=!!sessionStorage.getItem("dispatch.reloaded"); }catch(e){}
+      if(r&&r.rulesChanged&&!again){ try{ sessionStorage.setItem("dispatch.reloaded","1"); }catch(e){} location.reload(); return; }
+      try{ sessionStorage.removeItem("dispatch.reloaded"); }catch(e){}
+      if(r){ const sv=r.states["dispatch.rules"]; if(!sv||sv.value!==JSON.stringify(RULES)){ if(srvCanWrite()) saveRules(); else LS.set("dispatch.rules",JSON.stringify(RULES)); } }
+      const out=await DB.all(); const q=new Map(S.uploads.filter(u=>u.buf).map(u=>[String(u.id),u]));
+      const merged=out.map(u=>{ const o=q.get(String(u.id)); if(o&&u.buf){ if(u.by) o.by=u.by; o.win=u.win; return o; } return u; });
+      const a=[...q.keys()].sort().join(), b=merged.filter(u=>u.buf).map(u=>String(u.id)).sort().join();
+      if((r&&(r.changed||r.rulesChanged))||a!==b){   // 서버에 새 것이 있었음 → 다시 계산 (보던 화면·날짜 유지)
+        const view=S.view, dk=S.plan&&S.plan.date instanceof Date?dayKey(S.plan.date):null, pt=S.planToday;
+        S.alc={}; await buildData(merged);
+        if(dk&&!pt){ const M=S.book?getModels():null; const di=M&&M.cust?M.cust.dates.findIndex(d=>d instanceof Date&&dayKey(d)===dk):-1; if(di>=0){ S.planDi=di; S.planToday=false; } }
+        S.view=view; S.plan=null; render(); SRV.syncInfo={rebuilt:true,at:Date.now()}; }
+      else { S.uploads=merged.sort((x,y)=>y.at-x.at); SRV.syncInfo={rebuilt:false,at:Date.now()}; }
+    }catch(e){ console.error(e); }
+    finally{ SRV.sync=false; syncChip(); if(typeof cardRedraw==="function") cardRedraw(); } })();
+  return true; }
 (async function boot(){
   const p=authBoot();
   if(!USE_API) return loadData();
+  if(AUTH.me&&AUTH.me.token&&SRV.token){ loadData(true); return; }   // (12/14s) 로그인 확인(me)을 기다리지 않고 동시에
   if(await p) loadData();   // 로그인 전에는 공유 데이터를 받지 않음 → 로그인하면 loginAs 가 불러옴
 })();
 /* 다른 사람이 올린 파일·고친 배차·규칙을 1분마다 확인해 반영 */
@@ -5068,7 +5111,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14r";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14s";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
