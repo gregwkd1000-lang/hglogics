@@ -4456,7 +4456,7 @@ function renderRules(m){
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><p class="note" style="margin:0;flex:1 1 300px">여기서 바꾼 내용은 이 브라우저에 저장되고, 다음 자동 배차부터 바로 반영됩니다.</p><button class="btn primary" data-calib="all">모든 납품처 규칙 찾기</button></div>
   <section class="sec"><h3>차량 <small>톤수·기사는 재고 파일 출고 상세 탭(차량 톤수·기사 열) 기준 · 최대 파렛트는 11/18 배차표에서 한 번에 실은 최대치</small></h3>
     <div class="panel" style="max-height:none"><table class="mini rt"><thead><tr><th>차량 번호</th><th>기사</th><th>톤수</th><th class="num">최대 파렛트</th><th>배차표 색</th><th></th></tr></thead><tbody>
-    ${RULES.vehicles.map((v,i)=>`<tr><td><input data-r="v.${i}.no" value="${esc(v.no)}" aria-label="차량 번호"></td><td><input data-r="v.${i}.driver" value="${esc(v.driver||"")}" aria-label="기사"></td><td><input data-r="v.${i}.ton" value="${esc(v.ton||"")}" style="width:70px" aria-label="톤수"></td><td class="num"><input type="number" min="0" data-r="v.${i}.cap" value="${esc(v.cap??"")}" style="width:70px" aria-label="최대 파렛트"></td><td><input type="color" data-r="v.${i}.color" value="${esc(v.color||"#ffff00")}" aria-label="색"></td><td><button class="btn sm ghost danger" data-ract="delVeh.${i}">삭제</button></td></tr>`).join("")}
+    ${RULES.vehicles.map((v,i)=>`<tr${/^#[0-9a-f]{3,8}$/i.test(String(v.color||""))?` style="background:${v.color}"`:""}><td><input data-r="v.${i}.no" value="${esc(v.no)}" aria-label="차량 번호"></td><td><input data-r="v.${i}.driver" value="${esc(v.driver||"")}" aria-label="기사"></td><td><input data-r="v.${i}.ton" value="${esc(v.ton||"")}" style="width:70px" aria-label="톤수"></td><td class="num"><input type="number" min="0" data-r="v.${i}.cap" value="${esc(v.cap??"")}" style="width:70px" aria-label="최대 파렛트"></td><td><input type="color" data-r="v.${i}.color" value="${esc(v.color||"#ffff00")}" aria-label="색"></td><td><button class="btn sm ghost danger" data-ract="delVeh.${i}">삭제</button></td></tr>`).join("")}
     </tbody></table></div><div><button class="btn sm" data-ract="addVeh">+ 차량 추가</button></div></section>
   <section class="sec"><h3>카톡 문자 <small>납품처 이름은 각 납품처의 "카톡 문자 이름" · 쉼표로 구분</small></h3>
     <div class="rgrid">
@@ -5028,7 +5028,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14ac";
+const APP_VER="2026-12-14ad";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5129,7 +5129,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ac";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ad";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
