@@ -73,6 +73,16 @@ button,input,select{font:inherit;color:inherit}
 @keyframes spDot{0%,60%,100%{opacity:.2}30%{opacity:1}}
 #splash.sp-load .sp-shine{animation:spShine 1.6s ease-in-out 1.25s infinite}
 #splash.sp-out .sp-ld{animation:spSubOut .3s ease-in forwards}
+/* (12/14al) 새로고침 불러오기 화면: 로고·물결은 그대로, 글자만 움직이고 끝나면 바로 배차표로(옅어짐) */
+#splash.sp-load .sp-sw path{animation:none;stroke-dashoffset:0}
+#splash.sp-load .sp-logo{animation:none}
+#splash.sp-load .sp-shine{display:none}
+#splash.sp-load .sp-sub{animation:spBreath 2.4s ease-in-out infinite;opacity:1}
+#splash.sp-load .sp-ld{animation:none;opacity:1}
+#splash.sp-load.sp-out{animation:spFade .35s ease forwards}
+#splash.sp-load.sp-out .sp-logo,#splash.sp-load.sp-out .sp-sub,#splash.sp-load.sp-out .sp-ld,#splash.sp-load.sp-out .sp-sw path{animation:none}
+@keyframes spBreath{0%,100%{letter-spacing:.35em;opacity:1}50%{letter-spacing:.42em;opacity:.75}}
+@keyframes spFade{to{opacity:0}}
 #splash.sp-out{animation:spWipe .75s cubic-bezier(.7,0,.3,1) .12s forwards}
 #splash.sp-out .sp-logo{animation:spAway .6s cubic-bezier(.6,0,.9,.4) forwards}
 #splash.sp-out .sp-sub{animation:spSubOut .35s ease-in forwards}
@@ -1636,9 +1646,10 @@ function emptyHTML(){
   return `<div class="wrap empty">
     <div class="drop" id="drop">
       <h2>고객사 재고 현황 엑셀을 올려 주세요</h2>
+      ${S.oldRec?`<p><b>오늘 올린 재고 파일이 없습니다.</b> 오늘 파일을 올려 주세요.</p>`:""}
       ${Object.keys(S.alc).length?`<p><b>생산계획(ALC) ${Object.keys(S.alc).length}일치가 저장되어 있습니다.</b> 고객사 재고 파일을 올리면 배차가 계산됩니다.</p>`:""}
       <p>파일을 여기로 끌어다 놓거나 아래 버튼을 누르세요. 모든 탭의 수량과 데이터가 그대로 프로그램에 저장되고, 탭별로 확인할 수 있습니다.</p>
-      <button class="btn primary" type="button" data-act="upload">엑셀 파일 선택</button>
+      <button class="btn primary" type="button" data-act="upload">엑셀 파일 선택</button>${S.oldRec?` <button class="btn" type="button" data-act="openOld" title="${esc(S.oldRec.name)}">지난 파일로 보기 · ${(d=>`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`)(new Date(S.oldRec.at))} 올림</button>`:""}
       <div class="expect">${EXPECTED.map(n=>`<span class="chip">${esc(n)}</span>`).join("")}</div>
       <span class="note">.xlsx 파일 · 여러 개를 한 번에 골라도 됩니다 · 납품처 배차 파일(ALC 탭 포함)과 재고 실물 대비 오차 내역도 같은 버튼으로 올립니다 · ${USE_API?"올린 파일은 회사 공유 서버(구글 드라이브)에 저장되어 로그인한 모든 사람이 같이 봅니다.":"데이터는 이 브라우저 안에만 저장되며 외부로 전송되지 않습니다."}</span>
     </div>
@@ -2182,6 +2193,7 @@ document.addEventListener("click",async e=>{
     await deleteUploads([u.id]); return; }
   const a=t.dataset.act;
   if(a==="upload") fi.click();
+  else if(a==="openOld"&&S.oldRec){ const r=S.oldRec; S.oldRec=null; try{ setActive(r); }catch(e){ console.error(e); toast("지난 파일을 열지 못했습니다"); } }
   else if(a==="toggleHiddenSheets"){ S.showHiddenSheets=!S.showHiddenSheets; renderTabs(); }
   else if(a==="showAll"){ S.limitAll=true; const sh=S.book.byName[S.view.slice(2)]; if(sh) drawGrid(sh); }
 });
@@ -4878,8 +4890,8 @@ function splash(mode){ /* (12/14aj) 로그인 화면이 뜰 때마다(새로고�
     <div class="sp-logo" style="--lg:url('${SPLASH_LOGO}')"><img src="${SPLASH_LOGO}" alt=""><i class="sp-shine"></i></div><div class="sp-sub">통합 배차 프로그램</div>${load?`<div class="sp-ld">배차표를 불러오는 중<i>.</i><i>.</i><i>.</i></div>`:""}`;
   if(load) el.classList.add("sp-load");
   document.body.appendChild(el); let done=false; const t0=Date.now();
-  const end=(now)=>{ if(done) return; if(load&&now!==true){ const w=t0+1200-Date.now(); if(w>0){ setTimeout(()=>end(now),w); return; } }   // 로고가 다 들어올 때까지만(1.2초) 기다림
-    done=true; window.__spEnd=null; el.classList.add("sp-out"); const g=document.getElementById("gate"); if(g){ g.classList.remove("gt-pop"); void g.offsetWidth; g.classList.add("gt-pop"); } setTimeout(()=>{ el.remove(); const i=document.querySelector("#gate #gtName"); if(i) try{ i.focus(); }catch(e){} },900); };
+  const end=(now)=>{ if(done) return;   // (12/14al) 불러오기 화면은 기다리지 않고 바로 배차표로
+    done=true; window.__spEnd=null; el.classList.add("sp-out"); const g=document.getElementById("gate"); if(g){ g.classList.remove("gt-pop"); void g.offsetWidth; g.classList.add("gt-pop"); } setTimeout(()=>{ el.remove(); const i=document.querySelector("#gate #gtName"); if(i) try{ i.focus(); }catch(e){} },load?380:900); };
   const rm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches; const t=setTimeout(()=>end(true),load?90000:(rm?500:2700)); el.onclick=()=>{ clearTimeout(t); end(true); }; if(load) window.__spEnd=end; }
 function splashDone(){ const f=window.__spEnd; if(f) f(); }
 function showGate(msg){ splash(); let g=document.getElementById("gate"); if(!g){ g=document.createElement("div"); g.id="gate"; g.className="gate"; document.body.appendChild(g); }
@@ -5118,7 +5130,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14ak";
+const APP_VER="2026-12-14al";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5151,6 +5163,9 @@ async function buildData(ups){ if(!ALCC.db) await ALCC.open();
   const stockUps=S.uploads.filter(u=>u.kind!=="alc"&&u.kind!=="diff");
   const want=LS.get("dispatch.active"); const newest=stockUps.find(u=>u.buf||u.lazy);   // (12/9) 열 때·다른 사람이 새 파일을 올렸을 때는 가장 최근 재고 파일로 (지난 파일은 이력에서 [불러오기])
   const rec=(newest&&newest.buf?newest:null)||stockUps.find(u=>String(u.id)===String(want)&&u.buf)||stockUps.find(u=>u.buf);
+  if(rec&&!S.book&&!(rec.at&&dayKey(new Date(rec.at))===dayKey(new Date()))){   // (12/14al) 처음 열 때 오늘 올린 재고 파일이 없으면 업로드 화면 (지난 파일은 [지난 파일로 보기])
+    S.oldRec=rec; if(USE_API) document.getElementById("toastHost").innerHTML=""; render(); return; }
+  S.oldRec=null;
   if(rec&&want&&String(rec.id)!==String(want)&&stockUps.some(u=>String(u.id)===String(want))) setTimeout(()=>toast(`가장 최근 재고 파일로 열었습니다: ${rec.name}${rec.by?` (${rec.by})`:""}`,6000),300);
   if(USE_API) document.getElementById("toastHost").innerHTML="";
   if(rec){ try{ setActive(rec); return; }catch(e){ console.error(e); } }
@@ -5219,7 +5234,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14ak";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14al";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
