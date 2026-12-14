@@ -4494,6 +4494,7 @@ function kakaoPrevN(ds,plan){ try{ const M=getModels(); if(!M||!(plan.date insta
   let dd=null; try{ const sv=LS.get(planKey(p)); if(sv) dd=(JSON.parse(sv).dests||[]).find(x=>x.key===ds.key); }catch(e){}
   if(!dd){ const P=prevPlanFull(p); dd=P&&P.dests.find(x=>x.key===ds.key); } if(!dd) return null;
   const n=dd.trips.filter((t,ti)=>!t.next&&dd.rows.some(r=>Number(r.qty[ti])>0)).length; return {n,date:pa.date}; }catch(e){ console.warn("kakaoPrev",e); return null; } }
+const KAKAO_HIDE0=["에프유 RG3"];   // 납품 없는 날 아래 블록([납품처] X)을 통째로 뺄 납품처
 const KAKAO_GROUP=["에프유"];   // 이 납품처만 같은 차량 연속 차수를 "2~6차 3252"로 묶음 (나머지는 차수마다 한 줄)
 function kakaoText(plan){
   const d=plan.date; const out=[`▣${d.getMonth()+1}/${d.getDate()}(${"일월화수목금토"[d.getDay()]}) 배차`,""];
@@ -4508,7 +4509,7 @@ function kakaoText(plan){
   order(K.head).forEach(x=>{ const n=x.today.length; if(!n) return; out.push(`${x.short} ${n}회${x.prev&&n!==x.prev.n?"★":""}`); }); out.push("");
   const line=t=>`${t.veh}${t.note?`(${t.note})`:""}${t.star?"★":""}`;
   order(K.body).forEach(x=>{ out.push(`[${x.short}]`);
-    if(!x.today.length&&!x.next.length){ out.push("X",""); return; }
+    if(!x.today.length&&!x.next.length){ if(KAKAO_HIDE0.includes(x.short)||KAKAO_HIDE0.includes(x.ds&&x.ds.key)){ out.pop(); return; } out.push("X",""); return; }
     const tr=x.today; for(let i=0;i<tr.length;){
       let j=i; const plain=y=>!y.t.note&&!y.t.star&&/^\d+차$/.test(y.t.label);
       while(j+1<tr.length && plain(tr[i]) && plain(tr[j+1]) && tr[j+1].t.veh===tr[i].t.veh && parseInt(tr[j+1].t.label)===parseInt(tr[j].t.label)+1) j++;
@@ -4941,7 +4942,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14d";
+const APP_VER="2026-12-14e";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
