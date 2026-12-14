@@ -3062,7 +3062,11 @@ async function openChgLog(){ const h=document.getElementById("dlgHost");
   draw(); }
 /* (12/9) 손으로 고친 배차는 먼저 이 PC 임시본(dispatch.draft.*)에만 두고, [저장]을 눌러야 그날 배차로 서버에 반영 */
 const DRAFT=k=>"dispatch.draft."+k;
-function savePlan(){ if(!S.plan) return; LS.set(DRAFT(planKey(S.plan.di)), JSON.stringify({dests:S.plan.dests,off:S.plan.off||[]})); S.plan.dirty=true; }
+function savePlan(){ if(!S.plan) return; const k=DRAFT(planKey(S.plan.di));
+  // (12/14n) 고친 값을 다시 원래대로 돌려놓으면(마지막 저장본·없으면 자동 계산과 같으면) 수정 안 한 것 → 임시본 지우고 [저장 안 함·저장·수정 취소] 숨김
+  let same=false; try{ same=!draftDiff(S.plan).list.length; }catch(e){}
+  if(same){ try{ localStorage.removeItem(k); }catch(e){} S.plan.dirty=false; if(!LS.get(planKey(S.plan.di))) S.plan.edited=false; return; }
+  LS.set(k, JSON.stringify({dests:S.plan.dests,off:S.plan.off||[]})); S.plan.dirty=true; }
 function confirmDlg(title,html,ok,cancel){ return new Promise(res=>{ const h=document.getElementById("dlgHost");
   h.innerHTML=`<div class="overlay"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}" style="max-width:640px"><h3 style="margin:0 0 8px">${esc(title)}</h3><div style="max-height:52vh;overflow:auto">${html}</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="cfNo">${esc(cancel||"취소")}</button><button class="btn primary" id="cfOk">${esc(ok||"확인")}</button></div></div></div>`;
@@ -4979,7 +4983,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14m";
+const APP_VER="2026-12-14n";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
