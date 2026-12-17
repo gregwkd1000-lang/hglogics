@@ -4989,7 +4989,7 @@ function gateHTML(){ const first=AUTH.ready&&(USE_API?!AUTH.hasUsers:!AUTH.membe
     <h2>통합 배차 프로그램</h2>
     <p class="hint">${!AUTH.ready?"회원 정보를 불러오는 중…":first?"처음 사용합니다. <b>마스터</b> 계정을 만들어 주세요. (재고관리시스템과 같은 이름·비밀번호로 만들면 됩니다)":"등록된 회원만 볼 수 있습니다. 이름과 비밀번호를 넣어 주세요."}</p>
     <input id="gtName" type="text" autocomplete="username" placeholder="이름" aria-label="이름" ${AUTH.ready?"":"disabled"}>
-    <input id="gtCode" type="password" autocomplete="${first?"new-password":"current-password"}" placeholder="비밀번호${first?" (4~20자리)":""}" aria-label="비밀번호" ${AUTH.ready?"":"disabled"}>
+    <input id="gtCode" type="password" autocomplete="${first?"new-password":"current-password"}" placeholder="비밀번호${first?" (6~20자리)":""}" aria-label="비밀번호" ${AUTH.ready?"":"disabled"}>
     ${first?`<input id="gtCode2" type="password" autocomplete="new-password" placeholder="비밀번호 한 번 더" aria-label="비밀번호 확인">`:""}
     <p class="hint" id="gtMsg" style="min-height:1.2em"></p>
     <button class="btn primary" id="gtGo" type="button" ${AUTH.ready?"":"disabled"}>${first?"마스터 계정 만들고 시작":"로그인"}</button>
@@ -5038,7 +5038,7 @@ async function doLogin(){ const g=document.getElementById("gate"); const nm=g.qu
   if(!nm){ m.textContent="이름을 넣어 주세요"; return; } if(!pw){ m.textContent="비밀번호를 넣어 주세요"; return; }
   if(USE_API) return srvLogin(g,nm,pw,m);
   const first=!AUTH.members.length;
-  if(first){ const pw2=g.querySelector("#gtCode2").value; if(pw.length<4||pw.length>20){ m.textContent="비밀번호는 4~20자리로 넣어 주세요"; return; } if(pw!==pw2){ m.textContent="두 비밀번호가 다릅니다"; return; }
+  if(first){ const pw2=g.querySelector("#gtCode2").value; if(pw.length<6||pw.length>20){ m.textContent="비밀번호는 6~20자리로 넣어 주세요"; return; } if(pw!==pw2){ m.textContent="두 비밀번호가 다릅니다"; return; }
     try{ const mem=await makeMember(nm,pw,"admin"); await putMember(mem); if(!AUTH.db) AUTH.members=localMembers(); else AUTH.members=[mem]; loginAs(mem); logLoginLocal(nm,"admin","마스터 등록"); toast(`${nm}님을 마스터로 등록했습니다`); }catch(e){ console.error(e); m.textContent="저장하지 못했습니다. 잠시 후 다시 해 보세요"; } return; }
   const lf=lockInfo();   // 틀린 횟수 제한(5회·5분 잠금)은 없앰 (사용자 요청 12/1)
   const mem=AUTH.members.find(x=>x.name===nm); const ok=mem&&(await sha(mem.salt+":"+pw))===mem.hash;
@@ -5055,14 +5055,14 @@ function openMyPw(){ const me=AUTH.me; if(!me) return; const h=document.getEleme
     <p class="note" style="margin:0 0 10px">${esc(me.name)} · ${esc(ROLE_KO[me.role]||"")} 계정의 비밀번호를 바꿉니다</p>
     <form id="pwF" autocomplete="off" style="display:grid;gap:8px;max-width:360px">
       <label>지금 비밀번호<input type="password" id="pwOld" autocomplete="current-password" style="width:100%"></label>
-      <label>새 비밀번호 <span class="note">(4~20자리)</span><input type="password" id="pwNew" autocomplete="new-password" style="width:100%"></label>
+      <label>새 비밀번호 <span class="note">(6~20자리)</span><input type="password" id="pwNew" autocomplete="new-password" style="width:100%"></label>
       <label>새 비밀번호 확인<input type="password" id="pwNew2" autocomplete="new-password" style="width:100%"></label>
       <p id="pwMsg" class="note" style="margin:0;color:#D93025;min-height:1.2em" role="alert"></p>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="submit" class="btn primary" id="pwOk">확인</button></div></form></div></div>`;
   setHeadWire(h); const $=id=>h.querySelector("#"+id); const msg=t=>{ $("pwMsg").textContent=t; }; $("pwOld").focus();
   $("pwF").onsubmit=async e=>{ e.preventDefault(); const o=$("pwOld").value, n=$("pwNew").value, n2=$("pwNew2").value;
     if(!o){ msg("지금 비밀번호를 넣어 주세요"); $("pwOld").focus(); return; }
-    if(n.length<4||n.length>20){ msg("새 비밀번호는 4~20자리로 넣어 주세요"); $("pwNew").focus(); return; }
+    if(n.length<6||n.length>20){ msg("새 비밀번호는 6~20자리로 넣어 주세요"); $("pwNew").focus(); return; }
     if(n!==n2){ msg("새 비밀번호와 확인이 다릅니다"); $("pwNew2").focus(); return; }
     if(n===o){ msg("지금 비밀번호와 다른 비밀번호를 넣어 주세요"); $("pwNew").focus(); return; }
     $("pwOk").disabled=true; msg("");
@@ -5099,20 +5099,20 @@ function openMembers(){ if(!can("members")) return; const h=document.getElementB
     <p class="note">조회 = 보기만 · 관리자 = 배차 수정·업로드 가능, 배차 규칙은 보기만 · 마스터 = 전부${AUTH.local?" · <span class=\"warnc\">공유 저장소를 못 써서 이 브라우저에만 저장됨</span>":""}</p>
     <div class="ulist">${rows()||"<p class=\"note\">회원이 없습니다</p>"}</div>
     <h4 style="margin:14px 0 6px">회원 등록</h4>
-    <div class="nurow"><input id="nuName" placeholder="이름" autocomplete="off"><input id="nuCode" type="password" placeholder="비밀번호 (4~20자리)" autocomplete="new-password">
+    <div class="nurow"><input id="nuName" placeholder="이름" autocomplete="off"><input id="nuCode" type="password" placeholder="비밀번호 (6~20자리)" autocomplete="new-password">
       <span class="seg" id="nuRole">${["view","edit","admin"].map(k=>`<button type="button" data-nr="${k}" aria-pressed="${k==="edit"}">${ROLE_KO[k]}</button>`).join("")}</span>
       <button class="btn primary" id="nuGo">등록</button></div><p class="hint" id="nuMsg"></p></div></div>`;
     let nrole="edit";
     setHeadWire(h);
     h.querySelectorAll("[data-nr]").forEach(b=>b.onclick=()=>{ nrole=b.dataset.nr; h.querySelectorAll("[data-nr]").forEach(x=>x.setAttribute("aria-pressed",x===b)); });
     h.querySelector("#nuGo").onclick=async()=>{ const n=h.querySelector("#nuName").value.trim(), c=h.querySelector("#nuCode").value, msg=h.querySelector("#nuMsg");
-      if(!n){ msg.textContent="이름을 넣어 주세요"; return; } if(c.length<4||c.length>20){ msg.textContent="비밀번호는 4~20자리로 넣어 주세요"; return; }
+      if(!n){ msg.textContent="이름을 넣어 주세요"; return; } if(c.length<6||c.length>20){ msg.textContent="비밀번호는 6~20자리로 넣어 주세요"; return; }
       if(AUTH.members.some(x=>x.name===n)){ msg.textContent="이미 등록된 이름입니다"; return; }
       if(USE_API){ const j=await memOp("addUser",{newName:n,newCode:c,newRole:nrole}); if(j.ok){ toast(`${n}님을 ${ROLE_KO[nrole]} 권한으로 등록했습니다`); draw(); } else msg.textContent=srvMsg(j); return; }
       try{ await putMember(await makeMember(n,c,nrole)); toast(`${n}님을 ${ROLE_KO[nrole]} 권한으로 등록했습니다`); if(AUTH.local) draw(); }catch(e){ console.error(e); msg.textContent="저장하지 못했습니다"; } };
     h.querySelectorAll("[data-mr]").forEach(b=>b.onclick=async()=>{ const [n,k]=b.dataset.mr.split("|"); const u=AUTH.members.find(x=>x.name===n); if(!u||u.role===k) return; if(USE_API){ const j=await memOp("setRole",{target:n,role:k}); if(j.ok){ toast(`${n}님 → ${ROLE_KO[k]}`); draw(); } else toast(srvMsg(j)); return; } await putMember({...u,role:k}); toast(`${n}님 → ${ROLE_KO[k]}`); if(AUTH.local) draw(); });
     h.querySelectorAll("[data-mdel]").forEach(b=>b.onclick=async()=>{ const n=b.dataset.mdel; if(!(await confirmBox(`${n}님을 회원에서 삭제할까요?`,"삭제"))){ openMembers(); return; } if(USE_API){ const j=await memOp("delUser",{target:n}); toast(j.ok?`${n}님을 삭제했습니다`:srvMsg(j)); openMembers(); return; } await delMember(n); toast(`${n}님을 삭제했습니다`); openMembers(); });
-    h.querySelectorAll("[data-mpw]").forEach(b=>b.onclick=async()=>{ const n=b.dataset.mpw; const pw=prompt(`${n}님의 새 비밀번호 (4~20자리)`); if(pw==null) return; if(pw.length<4||pw.length>20){ toast("비밀번호는 4~20자리로 넣어 주세요"); return; }
+    h.querySelectorAll("[data-mpw]").forEach(b=>b.onclick=async()=>{ const n=b.dataset.mpw; const pw=prompt(`${n}님의 새 비밀번호 (6~20자리)`); if(pw==null) return; if(pw.length<6||pw.length>20){ toast("비밀번호는 6~20자리로 넣어 주세요"); return; }
       if(USE_API){ const j=await memOp("setPw",{target:n,newCode:pw}); if(j.ok){ if(j.token&&AUTH.me&&AUTH.me.name===n){ SRV.token=j.token; AUTH.me.token=j.token; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} } toast(`${n}님 비밀번호를 바꿨습니다`); draw(); } else toast(srvMsg(j)); return; }
       const u=AUTH.members.find(x=>x.name===n); const nm=await makeMember(n,pw,u.role); await putMember(nm); if(AUTH.me&&AUTH.me.name===n){ AUTH.me.hash=nm.hash; try{ localStorage.setItem("dispatch.login",JSON.stringify(AUTH.me)); }catch(e){} } toast(`${n}님 비밀번호를 바꿨습니다`); if(AUTH.local) draw(); });
   };
@@ -5244,17 +5244,17 @@ async function openActLog(opt){ if(!can("members")) return; const h=document.get
   draw(); }
 /* 서버 모드: 회원 등록·권한·삭제·비밀번호 → 서버가 확인하고 저장 */
 async function memOp(action,body){ try{ const j=await api(action,body); if(j.ok){ const l=await api("listUsers",{}); if(l.ok) AUTH.members=l.users; syncMasters(); } return j; }catch(e){ console.error(e); return {ok:false,error:"net"}; } }
-function srvMsg(j){ return ({exists:"이미 등록된 이름입니다",len:"비밀번호는 4~20자리로 넣어 주세요",name:"이름을 넣어 주세요",self:"내 계정의 권한·삭제는 바꿀 수 없습니다",admin:"마스터만 할 수 있습니다",view:"조회 권한은 수정할 수 없습니다",net:"서버에 연결하지 못했습니다",auth:"로그인이 풀렸습니다. 다시 로그인해 주세요",none:"없는 회원입니다"})[j&&j.error]||"처리하지 못했습니다 ("+(j&&j.error)+")"; }
+function srvMsg(j){ return ({exists:"이미 등록된 이름입니다",len:"비밀번호는 6~20자리로 넣어 주세요",name:"이름을 넣어 주세요",self:"내 계정의 권한·삭제는 바꿀 수 없습니다",admin:"마스터만 할 수 있습니다",view:"조회 권한은 수정할 수 없습니다",net:"서버에 연결하지 못했습니다",auth:"로그인이 풀렸습니다. 다시 로그인해 주세요",none:"없는 회원입니다"})[j&&j.error]||"처리하지 못했습니다 ("+(j&&j.error)+")"; }
 async function srvLogin(g,nm,pw,m){ const first=!AUTH.hasUsers; const go=g.querySelector("#gtGo"); m.className="hint";
-  if(first){ const pw2=g.querySelector("#gtCode2").value; if(pw.length<4||pw.length>20){ m.textContent="비밀번호는 4~20자리로 넣어 주세요"; return; } if(pw!==pw2){ m.textContent="두 비밀번호가 다릅니다"; return; } }
+  if(first){ const pw2=g.querySelector("#gtCode2").value; if(pw.length<6||pw.length>20){ m.textContent="비밀번호는 6~20자리로 넣어 주세요"; return; } if(pw!==pw2){ m.textContent="두 비밀번호가 다릅니다"; return; } }
   go.disabled=true; m.textContent="확인 중…";
   try{ let j;
     if(first){ j=await api("initAdmin",{name:nm,code:pw}); if(!j.ok&&j.error==="exists"){ AUTH.hasUsers=true; showGate("이미 마스터가 있습니다. 로그인해 주세요"); return; } }
     else j=await api("auth",{name:nm,code:pw});
     if(j.ok){ loginAs({name:j.name,role:j.role,token:j.token}); toast(first?`${nm}님을 마스터로 등록했습니다`:`${nm}님 환영합니다 · ${ROLE_KO[j.role]}`); return; }
     m.className="hint gterr";
-    if(j.error==="locked"){ m.textContent=`5회 틀려 잠겼습니다. ${Math.max(1,Math.ceil((j.until-Date.now())/60000))}분 뒤에 다시 해 보세요`; g.querySelector("#gtCode").value=""; }
-    else if(j.error==="bad"){ m.innerHTML="이름 또는 비밀번호가 틀렸습니다"; g.querySelector("#gtCode").value=""; g.querySelector("#gtCode").focus(); }
+    if(j.error==="locked"){ m.textContent=`비밀번호를 10번 틀려 잠겼습니다. ${Math.max(1,Math.ceil((j.until-Date.now())/60000))}분 뒤에 다시 해 보세요`; g.querySelector("#gtCode").value=""; }
+    else if(j.error==="bad"){ m.textContent="이름 또는 비밀번호가 틀렸습니다"+(j.fails>=5?` (${10-j.fails}번 더 틀리면 10분 잠김)`:""); g.querySelector("#gtCode").value=""; g.querySelector("#gtCode").focus(); }
     else if(j.error==="nousers"){ AUTH.hasUsers=false; showGate(); }
     else m.textContent=srvMsg(j);
   }catch(e){ console.error(e); m.className="hint gterr"; m.textContent="서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요"; }
@@ -5308,7 +5308,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-14aq";
+const APP_VER="2026-12-17a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5414,7 +5414,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-14aq";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-17a";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
