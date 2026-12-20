@@ -2267,7 +2267,7 @@ let rsT; window.addEventListener("resize",()=>{ clearTimeout(rsT); rsT=setTimeou
    자동 배차
    ===================================================================== */
 const DEFAULT_RULES = {
-  ver:47,
+  ver:48,
   kakao:{head:"강호, 진우, 에프유, 에프유 RG3, 1공장, 정명, 3공장",body:"강호, 1공장, 진우, 정명, 3공장, 에프유, 에프유 RG3",extra:"1공장"},
   vehicles:[
     {no:"5516",driver:"박무성",ton:"5톤",cap:12,color:"#FFFF00"},
@@ -2279,7 +2279,7 @@ const DEFAULT_RULES = {
     {name:"강호산업\n(1공장)",key:"강호",short:"강호",order:"pn",method:"alc",alcMode:"front",mergeLast:1,askPal:1,firstLightN:240,cover1:5,nextSlots:1.5,nextBuf:3,weekendAvg:true,fillTrucks:true,fillTo:23,fillMinItems:5,prefill:false,spareHabit:0.8,spareHabitMin:20,
       parts:[["Y01","36600-2BEA0"],["Y02","36600-2BEA1"],["Y03","36600-2BEB0"],["Y04","36600-2BEC0"],["Y05","36600-2BED0"],["Y06","36600-2BEE0"],["Y07","36600-2BEB1"],["Y08","36600-2BEE1"],["Y09","36600-2BEC1"],["Y10","36600-2BEB2"],["Y11","36600-2BEB3"],["Y12","36600-2BEF0"],["Y13","36600-2BEF1"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:00",veh:"5516",alt:"3252",cover:5},{label:"2차",time:"16:00",veh:"5516",alt:"2446",cover:99},{label:"3차",time:"21:00",veh:"5516",alt:"2446",cover:99,spare:true}]},
-    {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:3,smallKeep:1,cover1:6,nextSlots:1.75,nextBuf:3,weekendAvg:true,clearIdle:false,noBufIdle:true,
+    {name:"진우JIS",key:"진우",short:"진우",order:"pn",method:"alc",alcMode:"front",smallTh:2,smallKeep:1,cover1:6,nextSlots:1.75,nextBuf:3,weekendAvg:true,clearIdle:false,noBufIdle:true,
       parts:[["K01","36600-3DAW0"],["K03","36600-3DBW0"],["K04","36600-3DCW0"],["K05","36600-3DEW0"],["K07","36600-3DBW1"],["K08","36600-2UNW0"],["K09","36600-2UNX0"],["K11","36600-2UNY0"]].map(([alc,pn])=>({pn,alc})),
       trips:[{label:"1차",time:"09:30",veh:"5451",cover:5},{label:"2차",time:"17:00",veh:"3252",cover:99}]},
     {name:"정명산업",key:"정명",short:"정명",order:"pn",method:"alc",alcMode:"deadline",maxPal:8,fillFirst:false,nextSlots:1.5,nextBuf:8,weekendAvg:true,evenSpread:true,evenLate:true,oneTripMax:8,
@@ -2398,6 +2398,7 @@ if(RULES.ver<44){ RULES.dests.forEach(d=>{
 if(RULES.ver<45){ RULES.dests.forEach(d=>{ if(d.key==="3공장"&&d.cardOddSet==null) d.cardOddSet=true; }); RULES.ver=45; saveRules(); }   // (12/10) 3공장 짜투리 카드: 용기당 수량 바꿔 따로 발행
 if(RULES.ver<46){ RULES.dests.forEach(d=>{ if(d.key==="3공장"&&d.prefill===false) d.prefill=true; }); RULES.ver=46; saveRules(); }   // (12/11) 3공장 빈 자리에 내일분 미리 싣기 켬 (10~11월 43일 칸 +0.3%p, 12월 5일 같음)
 if(RULES.ver<47){ RULES.dests.forEach(d=>{ if(d.key==="진우"&&d.cover1===5) d.cover1=6; if(d.key==="정명"&&d.trips&&d.trips[0]&&d.trips[0].cover===6) d.trips[0].cover=7; }); RULES.ver=47; saveRules(); }   // (12/14m) 최근 추세(12월): 관리자가 1차에 더 실음 → 진우 1차 6시간분·정명 1차 7시간분 (자동개선_절차.md: 추세가 사라지면 되돌림)
+if(RULES.ver<48){ RULES.dests.forEach(d=>{ if(d.key==="진우"&&d.smallTh===3) d.smallTh=2; }); RULES.ver=48; saveRules(); }   // (12/20) 주간 자동 점검: 진우 1차에 하루분 싣는 작은 품번 3→2파렛트 이하 (12/5~12/14 칸 일치율 51.0→58.8%)
 const dayKey = d => d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
 const fmtTitleDate = d => `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${"일월화수목금토"[d.getDay()]}요일`;
 const vehOf = no => RULES.vehicles.find(v=>v.no===String(no));
@@ -4572,7 +4573,7 @@ function rulesDestForm(d,i){
   // 세부 배차 방식
   const nums=dl?`${numf("jitT","늦게 싣기 여유 (T)","파렛트마다 결품 안 나는 가장 늦은 차수에 · 비우면 안 씀 (3공장 2)",d.jitT,"-",'min="0" step="0.5"')}
       ${sel("smallTrip","1파렛트 품번 싣는 차수",`<option value="">필요한 차수</option>${d.trips.filter(t=>!t.next&&!t.spare).map(t=>`<option ${d.smallTrip===t.label?"selected":""}>${esc(t.label)}</option>`).join("")}`)}`
-    :`${numf("smallTh","1차에 하루분 싣는 작은 품번","하루 이 파렛트 이하 품번 · 비우면 안 씀 (진우 3)",d.smallTh,"-",'min="0"')}
+    :`${numf("smallTh","1차에 하루분 싣는 작은 품번","하루 이 파렛트 이하 품번 · 비우면 안 씀 (진우 2)",d.smallTh,"-",'min="0"')}
       ${numf("smallKeep","그중 2차로 남길 파렛트","",d.smallKeep,"-",'min="0"')}`;
   const load2=dl?[chk("evenSpread","품번마다 차수에 고르게","3공장·정명",d.evenSpread),chk("levelAll","1차까지 고르게 나누기","",d.levelAll),
       chk("balanceOn","마지막에 차마다 고르게 싣기","2차~ 약 7파렛트, 남는 건 늦은 차수 · 에프유",d.balance!=null&&d.balance!==""),
@@ -4594,6 +4595,7 @@ function rulesDestForm(d,i){
 /* (12/14aq) 주간 일치율 요약: 관리자 납품계획이 올라온 날마다 자동 배차(규칙 그대로)와 관리자 배차를 칸별로 비교 → 주별·납품처별 일치율
    계산 방식은 [관리자 배차와 비교] 화면의 '같은 칸 / 수량 있는 칸'과 같음. 규칙 바뀐 내역은 RULE_HIST (매주 자동 점검에서 반영하면 여기에 한 줄 추가) */
 const RULE_HIST=[
+  {d:"2026-12-20",t:"진우 1차에 하루분 싣는 작은 품번 3→2파렛트 이하 — 12/5~12/14 칸 일치율 51.0→58.8%, 하루합계·뒤 절반 그대로. 3공장 내일 여유·에프유 1차는 다음 주 다시 확인. 진우 1차 6T·정명 1차 7T 추세 유지(되돌리면 43.1%·51.5%로 떨어짐)"},
   {d:"2026-12-14",t:"진우 1차가 책임질 시간 5→6T · 정명 1차 6→7T — 12월 들어 관리자가 1차에 더 싣는 추세 (진우 12월 43.1→51.0%, 정명 51.5→57.6%). 추세가 사라지면 되돌림"},
   {d:"2026-12-13",t:"주간 자동 점검: 바뀐 것 없음 (158개 변형 확인)"},
   {d:"2026-12-09",t:"강호 차 채우기는 품번 5개 이상인 날만 · 진우 내일 아침 여유 4→3개 · 3공장 늦게 싣기 2→3T, 명일 1차 1/4 이하 모자라면 내림, 주말 평균 · 에프유 명일 목표 8→7, 주말 평균"},
@@ -5308,7 +5310,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-17a";
+const APP_VER="2026-12-20a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5414,7 +5416,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-17a";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-20a";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
