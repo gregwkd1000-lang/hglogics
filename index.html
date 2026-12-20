@@ -3627,7 +3627,7 @@ function issueDeliveryCards(cards,onStatus,print,printLater){ return new Promise
     if(d.type==="CARD_STATUS") onStatus&&onStatus(d); if(d.type==="PRINT_STATUS"){ toast((d.ok?"🖨 ":"⚠ ")+(d.message||""),d.ok?9000:15000); S.cardPrintMsg={ok:!!d.ok,t:d.message||"",at:Date.now()}; cardRedraw(); } if(d.type==="BATCH_DONE"){ window.removeEventListener("message",h); resolve(); } if(d.type==="REJECTED"){ window.removeEventListener("message",h); reject(new Error(d.message||"이미 다른 발행이 진행 중입니다")); } };
   window.addEventListener("message",h); window.postMessage({channel:CARD_CH,type:"ISSUE",requestId,cards,print:!!print,printLater:!!(print&&printLater)},cardTgt()); }); }
 /* (12/14) 납품서 출력까지(완전 자동) — 확장 v0.7.1: 납품카드를 (명일 포함) 전부 발행한 뒤, 공장마다 이번에 생긴 납품서를 한 번에 체크 → [출력] → ☰ → 페이지 설정 → 위쪽 0.4 → 확인. 이 PC에만 기억 */
-const PRINT_MIN="0.7.3"; const cardPrintOn=()=>LS.get("dispatch.cardPrint")==="1";
+const PRINT_MIN="0.7.3"; const ISSUE_MIN="0.7.5"; const CARD_DEP_FIX="06:00"; const cardPrintOn=()=>LS.get("dispatch.cardPrint")==="1";   // (12/21) CARD_DEP_FIX: 납품카드 출발시각 고정 (사용자 요청)
 document.addEventListener("change",e=>{ const c=e.target.closest&&e.target.closest("[data-cardprint]"); if(!c) return; LS.set("dispatch.cardPrint",c.value==="1"?"1":""); toast(c.value==="1"?"납품카드 발행: 생성 + 납품서 출력까지 자동 (이 PC)":"납품카드 발행: 납품서 생성까지만 (이 PC)"); cardRedraw(); });
 const cardKey=date=>`dispatch.cards.${dayKey(date)}`;
 function cardLoad(date){ try{ return JSON.parse(LS.get(cardKey(date))||"{}"); }catch(e){ return {}; } }
@@ -3686,12 +3686,13 @@ function cardList(P){ const out=[]; if(!P||!(P.date instanceof Date)) return out
       const items=rows.map(r=>({itemNo:String(r.pn||"").trim(),qty:Number(r.qty[ti])}));
       const odd=rule.cardOddSet?rows.filter(r=>Number(r.unit)>0&&Number(r.qty[ti])%Number(r.unit)!==0).map(r=>({pn:String(r.pn||"").trim(),alc:r.alc||"",unit:Number(r.unit),r:Number(r.qty[ti])%Number(r.unit),mixed:Number(r.qty[ti])>Number(r.unit)})):[];
       const id=`${dayKey(dD)}|${d.key}|${isNext?ti1:ti}${plant===keys[0]?"":"|"+plant}`; const hm=cardHM(t.time)||(isNext?cardHM(d.trips[ti1].time):null); const errs=[];   // 명일 1차 시각이 비어 있으면 1차 시각
-      let arr=null, dep=null; if(hm){ arr=new Date(dD.getFullYear(),dD.getMonth(),dD.getDate(),hm.h,hm.mi); dep=new Date(+arr-lead*60000); } else errs.push(`도착 시각 "${t.time||""}"을 읽을 수 없음`);
+      let arr=null, dep=null, dep0=null; if(hm){ arr=new Date(dD.getFullYear(),dD.getMonth(),dD.getDate(),hm.h,hm.mi); dep0=new Date(+arr-lead*60000); const fx=cardHM(CARD_DEP_FIX); const df=fx&&new Date(dD.getFullYear(),dD.getMonth(),dD.getDate(),fx.h,fx.mi); dep=df&&df<=arr?df:dep0; } else errs.push(`도착 시각 "${t.time||""}"을 읽을 수 없음`);   // (12/21) 출발일시는 그날 06:00으로 고정 (모든 카드가 같아 확장이 다시 안 넣음 → 빠름). 06:00보다 일찍 도착하는 카드만 도착 − 이동시간
       items.forEach(it=>{ if(!/^[0-9A-Z]{5}-[0-9A-Z]{5}$/.test(it.itemNo)) errs.push(`품번 "${it.itemNo}" 형식 확인`); if(!(it.qty>0)||!Number.isInteger(it.qty)) errs.push(`${it.itemNo} 수량 ${it.qty}`); });
       if(!ok) errs.push(`공장 "${plant||"없음"}" — 1·2·3·5공장만 발행`);
       const card={id,factory:plant,depDate:dep?cardYMD(dep):"",depTime:dep?`${p2(dep.getHours())}:${p2(dep.getMinutes())}`:"",arrDate:arr?cardYMD(arr):"",arrTime:arr?`${p2(arr.getHours())}:${p2(arr.getMinutes())}`:"",items};
-      const sig=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,items]);
-      const sigAlt=JSON.stringify([card.factory,card.depDate,card.depTime,card.arrDate,card.arrTime,altG[plant]||[]]);
+      const sd=dep0?cardYMD(dep0):"", st0=dep0?`${p2(dep0.getHours())}:${p2(dep0.getMinutes())}`:"";   // 비교용 서명은 예전 출발(도착 − 이동시간) 그대로 → 06:00 고정 전에 발행한 카드가 '바뀜'으로 안 보이게
+      const sig=JSON.stringify([card.factory,sd,st0,card.arrDate,card.arrTime,items]);
+      const sigAlt=JSON.stringify([card.factory,sd,st0,card.arrDate,card.arrTime,altG[plant]||[]]);
       const s0=(isNext?stN:st)[id]||{}; const status=s0.status||"none"; const diff=(status==="filled"||status==="created")&&s0.sig&&s0.sig!==sig;
       const other=diff&&(s0.src?(s0.src!==basis?s0.src:""):(s0.sig===sigAlt?(basis==="man"?"prog":"man"):""));   // 다른 배차표로 발행한 카드 (예전 기록은 수량으로 판단)
       const pre=!!s0.pre&&!isNext;   // 작일 명일 1차로 발행해 둔 오늘 1차
@@ -3756,7 +3757,7 @@ function cardHTML(P){ let L; try{ L=cardList(P); }catch(e){ console.error(e); re
       ${oddLeft.length||odK.length?`<button class="btn warn" data-oddset="1" ${busy?"disabled":""}>짜투리 용기당 수량 바꾸기</button>`:""}${odK.length?`<button class="btn danger" data-oddback="1" ${busy?"disabled":""}>원래대로 되돌리기</button>`:""}
       <button class="btn prt cardgo" data-cardact="print" ${busy||!nPrt?"disabled":""} title="체크한 발행완료 카드의 납품서만 현대차에서 체크 → [출력] → 페이지 설정 위쪽 0.4 → 인쇄">🖨 납품서 출력${nPrt?` (${nPrt}장)`:""}</button><button class="btn" data-cardact="all" ${busy?"disabled":""} title="미발행 카드(발행용)와 발행완료 카드(출력용)를 모두 체크">모두 선택</button><button class="btn" data-cardact="none" ${busy?"disabled":""}>선택 해제</button>${busy?`<button class="btn danger" data-cardact="cancel">발행 중단</button><span class="note" style="margin:0">확장 프로그램이 현대차 화면에 입력하는 중…</span>`:""}`:""}<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap"><button class="btn extdl" data-extdl title="납품카드 발행용 크롬 확장 프로그램 최신판 받기">확장 프로그램 받기${typeof EXT_PKG!=="undefined"?` <small>v${EXT_PKG.ver}</small>`:""}</button><a class="btn vpn" href="https://scmvpn.auto-hmg.io/my.policy" target="_blank" rel="noopener" title="현대자동차 SCM VPN 접속 화면을 새 탭으로 엽니다">🔐 현대자동차 VPN 접속</a></span></div>
     ${S.cardGenMsg&&Date.now()-S.cardGenMsg.at<60*60000?`<div class="wn" style="margin:0 0 6px">✅ ${esc(S.cardGenMsg.t)}</div>`:""}${S.cardPrintMsg&&Date.now()-S.cardPrintMsg.at<30*60000?`<div class="wn ${S.cardPrintMsg.ok?"":"bad"}" style="margin:0 0 6px">${S.cardPrintMsg.ok?"🖨":"⚠"} 납품서 출력: ${esc(S.cardPrintMsg.t)}</div>`:""}${(()=>{ const o=L.filter(c=>c.other); if(!o.length) return ""; const k=[...new Set(o.map(c=>c.other))]; return `<div class="wn" style="margin:0 0 6px">ℹ ${k.map(x=>x==="man"?"관리자":"프로그램").join("·")} 배차표로 납품카드를 발행했습니다 (${o.length}장: ${o.map(c=>`${esc(String(c.d.short||c.d.key).replace(/\n/g," "))} ${esc(c.t.label)}`).join(", ")}) · 지금 화면은 ${o[0].basis==="man"?"관리자":"프로그램"} 배차라 수량이 다르게 보여도 정상입니다</div>`; })()}${cardOtherDays(P)}${oddBar}<div class="panel" style="max-height:none;overflow-x:auto"><table class="mini"><thead><tr><th style="padding-left:12px">${edit?(()=>{ const od2=oddLoad(); const el=L.filter(c=>(cardOpen(c)&&!oddWhy(c,od2))||c.status==="created").map(c=>c.card.id); const n=el.filter(id=>S.cardSel.has(id)).length; const all=el.length&&n===el.length; if(n&&!all) setTimeout(()=>{ const x=document.querySelector("[data-cardselall]"); if(x) x.indeterminate=true; },0); return `<input type="checkbox" data-cardselall ${all?"checked":""} ${busy||!el.length?"disabled":""} aria-label="전체 선택" title="${all?"전체 해제":"전체 선택 (미발행 + 발행완료)"}">`; })():""}</th><th>배차</th><th>공장</th><th>출발 → 도착</th><th>품번 · 수량</th><th>상태${isMasterMe()?" · 누가 언제":" · 언제"}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="note" style="margin:4px 0 0">출발 시각 = 도착 시각 − ${[...new Set(L.map(c=>Number(destRuleOf(c.d).cardLeadMin)||150))].join("/")}분 (배차 규칙 '납품카드 출발→도착(분)'에서 납품처마다 바꿈) · 공장은 관리자 납품계획 '공장' 열 기준(규칙 '납품카드 공장'으로 바꿈)</p></section>`; }
+    <p class="note" style="margin:4px 0 0">출발 시각 = 그날 ${CARD_DEP_FIX} 고정 (모든 카드 같게 → 발행 빠름 · ${CARD_DEP_FIX}보다 일찍 도착하는 카드만 도착 − ${[...new Set(L.map(c=>Number(destRuleOf(c.d).cardLeadMin)||150))].join("/")}분) · 공장은 관리자 납품계획 '공장' 열 기준(규칙 '납품카드 공장'으로 바꿈)</p></section>`; }
 /* [확장 프로그램 받기] 납품카드 자동발행 크롬 확장 최신판 zip + 설치 방법 */
 function verLt(a,b){ const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number); for(let i=0;i<Math.max(x.length,y.length);i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)<(y[i]||0); } return false; }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-extdl]"); if(b) extDownload(); });
@@ -3809,7 +3810,9 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   const ver=await checkDeliveryExtension(); const printOn=cardPrintOn();
   if(printOn&&ver&&verLt(ver,PRINT_MIN)){ if(await dialogBox(`<h3 style="margin:0">'출력까지 (완전 자동)'은 확장 v${PRINT_MIN} 이상이 필요합니다</h3><p style="margin:0">이 크롬의 확장은 v${esc(ver)}입니다. [확장 프로그램 받기]로 업데이트한 뒤 현대차 화면과 이 화면을 F5로 새로고침하세요. 지금은 '납품서 생성까지'로 바꾸고 발행할 수 있습니다.</p>`,"확장 프로그램 받기",560)) extDownload(); return; }
   if(ver&&typeof EXT_PKG==="undefined") await lazyWait(5000);
-  if(ver&&typeof EXT_PKG!=="undefined"&&verLt(ver,EXT_PKG.ver)&&LS.get("dispatch.extAsk")!==EXT_PKG.ver){ LS.set("dispatch.extAsk",EXT_PKG.ver);   // (12/9) 옛 확장이면 한 번 업데이트 안내 (v0.5.7: 현대차 화면이 오른쪽으로 밀려 남던 문제 수정)
+  if(ver&&verLt(ver,ISSUE_MIN)){   // (12/21) v0.7.5 미만: 발행 결과를 확인하지 않아 실패한 카드도 '발행완료'로 보이고, 출발일시를 첫 카드 값으로 넣던 문제 → 발행할 때마다 안내
+    if(await dialogBox(`<h3 style="margin:0">납품카드 확장을 v${ISSUE_MIN} 이상으로 업데이트해 주세요</h3><p style="margin:0">이 크롬의 확장은 <b>v${esc(ver)}</b>입니다. 새 버전은</p><ul style="margin:0"><li>현대차에서 납품서가 <b>실제로 생겼는지 확인</b>하고, 안 생겼으면 '오류'로 알려 줍니다 (지금 버전은 실패해도 '발행완료'로 보임)</li><li>출발일시를 <b>카드마다 맞게</b> 넣습니다 (지금 버전은 첫 카드 출발일시를 계속 써서 '도착일시는 출발일시보다 빠를 수 없습니다' 오류)</li><li>같은 납품일시 납품서가 현대차에 <b>이미 있으면 건너뜁니다</b> (중복 발행 막기)</li></ul><p class="note" style="margin:0">[확장 프로그램 받기] → 압축 풀어 기존 폴더에 덮어쓰기 → chrome://extensions 에서 새로고침(↻) → 현대차 화면과 이 탭 F5. [취소]를 누르면 지금 버전으로 발행합니다.</p>`,"확장 프로그램 받기",560)){ extDownload(); return; } }
+  else if(ver&&typeof EXT_PKG!=="undefined"&&verLt(ver,EXT_PKG.ver)&&LS.get("dispatch.extAsk")!==EXT_PKG.ver){ LS.set("dispatch.extAsk",EXT_PKG.ver);   // (12/9) 옛 확장이면 한 번 업데이트 안내 (v0.5.7: 현대차 화면이 오른쪽으로 밀려 남던 문제 수정)
     if(await dialogBox(`<h3 style="margin:0">납품카드 확장 새 버전 v${EXT_PKG.ver}</h3><p style="margin:0">이 크롬의 확장은 <b>v${esc(ver)}</b>입니다. 새 버전은 <b>발행 뒤 현대차 화면이 오른쪽으로 밀려 남던 문제</b>를 고쳤습니다.</p><p class="note" style="margin:0">[확장 프로그램 받기] → 압축 풀어 기존 폴더에 덮어쓰기 → chrome://extensions 에서 새로고침(↻) → 이 탭 F5. [취소]를 누르면 지금 버전으로 발행합니다.</p>`,"확장 프로그램 받기",520)){ extDownload(); return; } }
   if(!ver&&/claude(usercontent)?\.(ai|com)$/.test(location.hostname)){ await dialogBox(`<h3 style="margin:0">claude.ai 화면에서는 납품카드 발행이 안 됩니다</h3>
     <p style="margin:0">납품카드 발행은 크롬 확장이 붙는 <b>깃허브 웹사이트</b> 또는 <b>http://localhost</b> 주소의 프로그램에서만 됩니다.</p>
@@ -3836,7 +3839,8 @@ document.addEventListener("click",async e=>{ const b=e.target.closest&&e.target.
   S.cardBusy=true; S.cardSel=new Set(); cardRedraw(); const res={filled:0,created:0,error:0,cancelled:0};
   try{ // (12/13) 확장은 차량번호·출발일시·도착날짜를 한 번 발행할 때 첫 카드에만 넣으므로, 날짜가 다른 명일 1차 카드는 따로 한 번 더 보냄
     const grpD=[...new Set(pick.map(c=>c.card.arrDate))].sort();
-    for(const [gi,gd] of grpD.entries()){ const L2=pick.filter(c=>c.card.arrDate===gd); await issueDeliveryCards(L2.map(c=>c.card),d=>{ const st=d.status; if(res[st]!=null) res[st]++; cardPut(P.date,d.cardId,{status:st,msg:d.message||"",sig:sigOf[d.cardId]||null,...(d.slipNos&&d.slipNos.length?{slip:d.slipNos}:{}),...(st==="created"?{printed:undefined}:{})}); cardRedraw(); },printOn,gi<grpD.length-1); }
+    const depK=c=>`${c.card.depDate} ${c.card.depTime}`;   // (12/21) 출발 시각 순서로 보냄 (옛 확장은 출발일시를 첫 카드 값으로 써서, 첫 카드보다 일찍 도착하는 카드가 '도착일시는 출발일시보다 빠를 수 없습니다' 오류)
+    for(const [gi,gd] of grpD.entries()){ const L2=pick.filter(c=>c.card.arrDate===gd).sort((a,b)=>depK(a)<depK(b)?-1:depK(a)>depK(b)?1:0); await issueDeliveryCards(L2.map(c=>c.card),d=>{ const st=d.status; if(res[st]!=null) res[st]++; cardPut(P.date,d.cardId,{status:st,msg:d.message||"",sig:sigOf[d.cardId]||null,...(d.slipNos&&d.slipNos.length?{slip:d.slipNos}:{}),...(st==="created"?{printed:undefined}:{})}); cardRedraw(); },printOn,gi<grpD.length-1); }
     const fin={created:0,filled:0,error:0,cancelled:0}; pick.forEach(c=>{ const x=(cardLoad(c.date)[c.card.id]||{}).status; if(fin[x]!=null) fin[x]++; });
     const madeIds=pick.filter(c=>(cardLoad(c.date)[c.card.id]||{}).status==="created").map(c=>c.card.id);
     if(!printOn&&madeIds.length){ S.cardSel=new Set(madeIds); S.cardGenMsg={t:`납품서 생성까지 완료 · ${madeIds.length}장 — 출력하려면 체크된 카드를 확인하고 [🖨 납품서 출력]을 누르세요`,at:Date.now()};
@@ -5310,7 +5314,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-20a";
+const APP_VER="2026-12-21a";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5416,7 +5420,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-20a";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-21a";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
