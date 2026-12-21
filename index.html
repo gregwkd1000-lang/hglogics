@@ -5347,7 +5347,7 @@ async function authBoot(){
 }
 
 /* ---------- 시작 ---------- */
-const APP_VER="2026-12-21q";
+const APP_VER="2026-12-21r";
 (function(){ try{ S.formView=LS.get("dispatch.formView")==="1"; }catch(e){} })();
 (function(){ try{ const e=document.getElementById("appVer"); if(e) e.textContent="버전 "+APP_VER; }catch(e){} })();
 (function(){ try{ if(LS.get("dispatch.appver")!==APP_VER){ clearPlans(true); LS.set("dispatch.appver",APP_VER); } }catch(e){} })();
@@ -5453,7 +5453,7 @@ function startPoll(){ if(SRV.polling) return; SRV.polling=true;
 </script>
 <script>
 /* (12/14q) 배차표가 뜬 뒤 납품계획 양식·확장 압축파일(lazy.js)을 받음. 버튼을 먼저 누르면 그때 바로 받음 */
-(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-21q";
+(function(){ var st=0; window.__lazyGo=function(){ if(st) return; st=1; var x=document.createElement("script"); x.src="lazy.js?v=2026-12-21r";
   x.onload=function(){ st=2; try{ if(typeof cardRedraw==="function") cardRedraw(); if(/납품계획 양식이 없습니다/.test(document.body.innerText)&&!(document.getElementById("dlgHost")||{}).innerHTML&&typeof render==="function") render(); }catch(e){} };
   x.onerror=function(){ st=0; }; document.head.appendChild(x); };
   function later(){ setTimeout(window.__lazyGo,3000); } if(document.readyState==="complete") later(); else addEventListener("load",later); })();
